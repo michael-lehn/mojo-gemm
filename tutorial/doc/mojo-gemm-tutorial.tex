@@ -224,8 +224,7 @@ The rest is the plan, which will change as the tutorial grows.
     Conceptual, before threads are applied to BLAS and LAPACK in later
     parts.  What Mojo~1.2 offers (Chapter~\ref{ch:threads-status}).  A
     thread abstraction of our own (Chapter~\ref{ch:thread}), over POSIX
-    (Portable Operating System Interface) threads, called through the FFI
-    (foreign function interface).  Memory order with two classic lock-free
+    threads, called through the FFI (foreign function interface).  Memory order with two classic lock-free
     rings (Chapters~\ref{ch:spsc} and~\ref{ch:dropring}).  Special-purpose
     memory pools: an arena and a lock-free pool of blocks
     (Chapter~\ref{ch:pools}).  Still to come:
@@ -2640,8 +2639,7 @@ sources of the standard library for this version and with small programs.
     not.
 \end{itemize}
 
-What remains are the POSIX (Portable Operating System Interface) threads of
-the operating system, called through the FFI (foreign function interface).
+What remains are the POSIX threads of the operating system, called through the FFI (foreign function interface).
 That is not a step back: ulmBLAS has its own thread abstraction too, because
 \texttt{std::thread} throws exceptions, which a BLAS must not do
 (Chapter~\ref{ch:thread} comes back to this).
@@ -2908,10 +2906,9 @@ the wish list at the end of the part.
 
 In the lecture
 \href{https://www.mathematik.uni-ulm.de/numerik/hpc/ss22/hpc0/index.html}{HPC0}
-we work close to the hardware, and a UART (universal asynchronous
-receiver-transmitter) delivers the bytes typed on a terminal.  The bytes
+we work close to the hardware, and a UART delivers the bytes typed on a terminal.  The bytes
 arrive when they arrive, and the program takes them when it gets to it, so
-a FIFO (first in, first out) buffer sits between the two.  In
+a FIFO buffer sits between the two.  In
 \href{https://github.com/michael-lehn/ulm-on-ice}{ulm-on-ice}, the ULM
 (Ulm Lecture Machine) on an FPGA (field-programmable gate array), this FIFO
 is a circuit: a block of memory with a read pointer and a write pointer.
