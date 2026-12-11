@@ -1,0 +1,11 @@
+$ mojo run ring_demo.mojo
+push 1 -> True
+push 2 -> True
+push 3 -> True
+push 4 -> True
+push 5 -> False
+pop -> 1
+pop -> 2
+pop -> 3
+pop -> 4
+pop -> empty

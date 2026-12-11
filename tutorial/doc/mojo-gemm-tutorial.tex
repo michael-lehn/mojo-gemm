@@ -5,6 +5,7 @@
 \usepackage{amsmath,amssymb}
 \usepackage{booktabs}
 \usepackage{array}
+\usepackage{tocloft}
 \usepackage{xcolor,luacolor,lua-ul}   % luacolor is required for coloured lua-ul
 \usepackage[skip=\medskipamount]{parskip}
 \usepackage{listings}
@@ -91,6 +92,16 @@
 \date{December 2026\\[2ex]
   \small Written for Mojo~1.2.0 on an Apple~M5 with macOS~26.6}
 
+% chapters are numbered within their part: I.4 is chapter 4 of Part I
+\counterwithin*{chapter}{part}
+% room for numbers like II.4 and II.4.1 in the table of contents
+\setlength{\cftchapnumwidth}{2.6em}
+\setlength{\cftsecindent}{2.6em}
+\setlength{\cftsecnumwidth}{3.4em}
+\setlength{\cftsubsecindent}{6.0em}
+\setlength{\cftsubsecnumwidth}{4.2em}
+\renewcommand{\thechapter}{\Roman{part}.\arabic{chapter}}
+
 \begin{document}
 
 \hypersetup{pageanchor=false}
@@ -167,22 +178,36 @@ This is not a text to read.  It is a sequence of sessions to work through:
 
 Keep your programs in a repository.  Each session gets its own directory:
 the programs of the first session go into \texttt{code/session01}, those of
-the second into \texttt{code/session02}, and so on.  The file names in this
-document refer to that layout.
+the second into \texttt{code/session02}, and so on.  In Part~II the
+directories carry the chapter number: the programs of Chapter~II.2 go into
+\texttt{code/II-02}.  The file names in this document refer to that
+layout.
 
 All examples were run with Mojo~1.2.0 on an Apple~M5.  The SME2 part needs
 an M4 or M5.  Mojo still changes quickly, and code written for older versions
 often does not compile any more.  Chapter~\ref{ch:programs} shows an
 example.
 
+\section*{How This Document Grows}
+
+This document is not written in chronological order.  It is divided into
+parts, and the chapters are numbered within their part: Chapter~I.4 is the
+fourth chapter of Part~I, Chapter~II.5 the fifth of Part~II.  I write about
+the things that, in my experience, are relevant, in the order in which they
+become relevant to me.  So a part may get its first chapters while an
+earlier part is still missing some, and some chapters start as sketches.
+The hope is that in the end it becomes a document that can be read from the
+first page to the last.
+
 \section*{Roadmap}
 
-The first six chapters are written.  The rest is the plan, which will change
-as the tutorial grows.
+Of Part~I, the first six chapters are written, of Part~II the first five.
+The rest is the plan, which will change as the tutorial grows.
 
 \begin{description}
-  \item[Part I: Mojo basics.]
-    The toolchain: installation, the build process, assembly
+  \item[Part I: Basics.]
+    From hello world to matrix and vector classes for LAPACK.  The
+    toolchain: installation, the build process, assembly
     (Chapter~\ref{ch:tools}).  First programs (Chapter~\ref{ch:programs}).
     Functions, argument conventions, lists, errors and bounds checks
     (Chapter~\ref{ch:lists}).  Pointers and strides: vectors and matrices
@@ -192,27 +217,42 @@ as the tutorial grows.
     (Chapter~\ref{ch:structs}).  Compile-time parameters: the element
     type as a parameter, traits as concepts, one struct for the three kinds
     of vectors, and BLAS on two levels (Chapter~\ref{ch:params}).
-    Then: matrices written the same way; the \texttt{SIMD} type, FMA and
-    several accumulators.
-  \item[Part II: GEMM with NEON.]
+    Still to come: matrices written the same way, classes that make
+    LAPACK-style algorithms convenient without losing direct access, the
+    \texttt{SIMD} type, FMA and several accumulators.
+  \item[Part II: Threads and memory order.]
+    Conceptual, before threads are applied to BLAS and LAPACK in later
+    parts.  What Mojo~1.2 offers (Chapter~\ref{ch:threads-status}).  A
+    thread abstraction of our own (Chapter~\ref{ch:thread}), over POSIX
+    (Portable Operating System Interface) threads, called through the FFI
+    (foreign function interface).  Memory order with two classic lock-free
+    rings (Chapters~\ref{ch:spsc} and~\ref{ch:dropring}).  Special-purpose
+    memory pools: an arena and a lock-free pool of blocks
+    (Chapter~\ref{ch:pools}).  Still to come:
+    master and workers, fork and join, tasks with dependencies, and a wish
+    list for the standard library.
+  \item[Part III: GEMM with NEON.]
     A reference GEMM for general strides with a test and a benchmark; Apple
-    Accelerate through the FFI (foreign function interface) for comparison;
+    Accelerate through the FFI for comparison;
     the blocked algorithm with packing, macro and micro kernel; the NEON
     micro kernel with an $8 \times 6$ tile of~$C$ in registers; the driver
     ($C^T = B^T A^T$ for row major~$C$, packing with SIMD, block sizes);
     tests and benchmarks.
-  \item[Part III: GEMM with SME2.]
+  \item[Part IV: GEMM with SME2.]
     Streaming mode, the ZA array (the matrix register of the SME2 unit),
     outer products and predicates; inline assembly in Mojo; the
     $32 \times 16$ micro kernel for double; partial tiles; the macro kernel
     in streaming mode; single precision with a $32 \times 32$ kernel and
     transposition through ZA while packing.
-  \item[Part IV: Beyond GEMM.]
+  \item[Part V: Beyond GEMM.]
     A GEMM for the type bfloat16, and a Cholesky factorization on top of
-    our GEMM.
+    our GEMM, parallel in the style of PLASMA.
 \end{description}
 
 % ===========================================================================
+\part{From Hello World to Matrix and Vector Classes for LAPACK}
+\label{part:basics}
+
 \chapter{The Mojo Toolchain}
 \label{ch:tools}
 % ===========================================================================
@@ -1539,6 +1579,28 @@ as well:
 
 \transcript{dangling}
 
+\section{The Size of a Pointer}
+
+Mojo's \texttt{sizeof} is \texttt{size\_of} from \texttt{std.sys}.  The type
+is a compile-time parameter, so it goes in square brackets:
+\texttt{size\_of[Float64]()}.  For a variable, \texttt{type\_of(p)} gives its
+type.  Does the origin make a pointer larger?
+
+\mojofile{session04/sizes.mojo}
+
+\transcript{sizes}
+
+\begin{itemize}
+  \item All three pointers are a plain address of 8~bytes, and they hold
+    the same address.  The origin exists only at compile time, like
+    \texttt{const} in C++, and costs nothing at run time.
+  \item A \texttt{List} is 24~bytes: a pointer to the elements, the length
+    and the capacity, as a \texttt{std::vector} in C++.
+  \item \texttt{SIMD[DType.float64, 8]} is a vector of eight
+    \texttt{Float64} values, 64~bytes (Section~\ref{sec:literals}
+    showed that \texttt{Int} is a \texttt{SIMD} type of length one).
+\end{itemize}
+
 \section{Memory Without a List}
 \label{sec:alloc}
 
@@ -1657,7 +1719,9 @@ and the program \texttt{vector\_demo.mojo}.
   \item The name in parentheses after the name of the struct is a
     \emph{trait}.  A trait is a set of requirements, similar to a concept
     in C++20.  \texttt{Movable} means that a \texttt{DenseVector} can be
-    moved with \texttt{\^{}}.  It cannot be copied: a vector can be large,
+    moved with \texttt{\^{}}.  (In Mojo~1.2 a struct is movable even
+    without this declaration, as long as its fields are;
+    Chapter~\ref{ch:spsc} shows how to forbid it.)  It cannot be copied: a vector can be large,
     and copying it should not happen by accident:
 
     \mojofile{session05/copy_error.mojo}
@@ -2484,5 +2548,812 @@ a closed set of overloads.  This decides how we organize the code:
     vector in brackets, as \texttt{print} does for a \texttt{List}:
     \texttt{[1.0, 2.0, 3.0]}.
 \end{enumerate}
+
+% ===========================================================================
+\chapter*{Still to Come in Part~I}
+\addcontentsline{toc}{chapter}{Still to Come in Part~I}
+% ===========================================================================
+
+Part~I is not finished.  Before it is, these chapters are planned:
+
+\begin{itemize}
+  \item Matrices written the same way as the vectors of
+    Chapter~\ref{ch:params}: one struct for a general matrix, its views and
+    its const views, with blocks, rows, columns and the transposed matrix
+    as views, and the matrix versions of the BLAS functions.
+  \item Classes for LAPACK-style algorithms: convenient to use, and still
+    with direct access to pointers and strides, as in FLENS (Flexible
+    Library for Efficient Numerical Solutions) and hpc1-lib.
+  \item The \texttt{SIMD} type, FMA and several accumulators: the step
+    from a loop over numbers to a loop over registers.
+\end{itemize}
+
+% ===========================================================================
+\part{Threads and Memory Order}
+\label{part:threads}
+% ===========================================================================
+
+This part is conceptual.  Later parts apply threads to BLAS (fork and join)
+and to LAPACK (tasks with dependencies, in the style of PLASMA).  Here we
+first look at what Mojo offers and at a few patterns in isolation: a FIFO
+as in the lecture HPC0, which works close to the hardware, master and
+workers and fork and join as in High Performance Computing~I and in
+ulmBLAS, and the standard examples for the memory order of atomic
+operations.  On the way we
+collect what is missing; at the end of this part that becomes a wish list
+for the standard library.
+
+% ===========================================================================
+\chapter{What Mojo~1.2 Offers}
+\label{ch:threads-status}
+% ===========================================================================
+
+The following table compares Mojo~1.2 with C++.  It was checked with the
+sources of the standard library for this version and with small programs.
+
+\begin{center}
+  \begin{tabular}{>{\raggedright\arraybackslash}p{2.6cm}
+                  >{\raggedright\arraybackslash}p{5.6cm}
+                  >{\raggedright\arraybackslash}p{5.6cm}}
+    \toprule
+    & Mojo~1.2 & C++ \\
+    \midrule
+    atomics & \texttt{std.atomic}: \texttt{Atomic}, \texttt{fence},
+      \texttt{Ordering} & \texttt{std::atomic},
+      \texttt{std::atomic\_ref} \\
+    spin lock & \texttt{std.utils.lock}: \texttt{BlockingSpinLock} &
+      --- \\
+    mutex, condition variable, barrier & none & \texttt{std::mutex},
+      \texttt{std::condition\_variable}, \texttt{std::barrier} \\
+    threads & none & \texttt{std::thread} \\
+    fork and join & \texttt{max.algorithm}: \texttt{parallelize},
+      \texttt{sync\_parallelize} & OpenMP \\
+    tasks & private (\texttt{std.runtime.\_asyncrt}) & \texttt{std::async} \\
+    \bottomrule
+  \end{tabular}
+\end{center}
+
+\begin{itemize}
+  \item The atomics are complete and follow the memory model of C++.  The
+    orderings are \texttt{RELAXED}, \texttt{ACQUIRE}, \texttt{RELEASE},
+    \texttt{ACQUIRE\_RELEASE} and \texttt{SEQUENTIAL} (the default, as in
+    C++).  The operations are \texttt{load}, \texttt{store},
+    \texttt{fetch\_add}, \texttt{fetch\_sub}, \texttt{compare\_exchange},
+    \texttt{min} and \texttt{max}, as methods of an \texttt{Atomic} and as
+    static functions on a pointer, like \texttt{std::atomic\_ref}.  Unlike
+    \texttt{std::atomic}, an \texttt{Atomic} can be moved.
+  \item \texttt{BlockingSpinLock} takes an owner number in \texttt{lock}
+    and \texttt{unlock}.  There is no lock that puts a thread to sleep.
+  \item There is no type for a thread.  The documentation of
+    \texttt{std.runtime} says why there are no tasks either: ``Mojo's async
+    and coroutine support is unfinished and carries no stability
+    guarantees, so it is deliberately not part of this package's public
+    API.  Do not build async patterns on it yet.''
+  \item Fork and join belongs to MAX (Modular Accelerated Xecution), not to
+    the standard library: \texttt{sync\_parallelize(f, n)} runs
+    \texttt{f(0)}, \ldots, \texttt{f(n-1)} on the thread pool of the
+    runtime and returns when all have finished.  On the M5 the pool has
+    4~threads, as many as performance cores, although the M5 has
+    10~cores.  ulmBLAS makes the same choice on macOS: when the work is
+    split into equal parts, all threads wait for the slowest core.  And every task runs inside \texttt{FlushDenormals()}: in
+    parallel code, denormal numbers become zero, in serial code they do
+    not.
+\end{itemize}
+
+What remains are the POSIX (Portable Operating System Interface) threads of
+the operating system, called through the FFI (foreign function interface).
+That is not a step back: ulmBLAS has its own thread abstraction too, because
+\texttt{std::thread} throws exceptions, which a BLAS must not do
+(Chapter~\ref{ch:thread} comes back to this).
+
+% ===========================================================================
+\chapter{A Thread of Our Own}
+\label{ch:thread}
+% ===========================================================================
+
+\begin{handson}
+Create \texttt{code/II-02} and type the module and the two programs of
+this chapter.
+\end{handson}
+
+\mojofile{II-02/threads.mojo}
+
+\begin{itemize}
+  \item The work of a thread is an object with a method \texttt{run}, a
+    function object in C++.  The trait \texttt{Runnable} requires that
+    method.
+  \item \texttt{pthread\_create} expects a C function that takes one
+    pointer.  \texttt{\_start[T]} is such a function, generic in the type
+    of the job: \texttt{abi("C")} gives it the calling convention of C,
+    and \texttt{\_start[Self.T]} is a pointer to the instance for one job
+    type.  The job's address travels as an \texttt{Int}.
+  \item Why not a closure, as for \texttt{sync\_parallelize}?  A closure
+    that captures variables cannot be passed this way.  The compiler says:
+    ``TODO: capturing closures cannot be materialized as runtime
+    values''.
+  \item The job lives on the heap, in an \texttt{OwnedPointer} (the
+    \texttt{std::unique\_ptr} of Mojo).  My first version kept the job
+    inside the \texttt{Thread} and declared the \texttt{Thread} not
+    movable.  It looked right, until ThreadSanitizer reported a data race:
+    the thread had worked on a different copy of the job than the one that
+    \texttt{main} read afterwards.  An \texttt{out} argument does not
+    promise that a value stays where \texttt{\_\_init\_\_} built it.  On
+    the heap, the address is fixed, and the \texttt{Thread} itself may
+    move, as a \texttt{std::thread} may.
+  \item A failure of \texttt{pthread\_create} ends the program with
+    \texttt{abort}.  That is good enough for the examples of this part,
+    but not for a BLAS, and it is worth keeping in mind for later.  A BLAS
+    function is called from C and Fortran, it has no way to report ``no
+    thread could be started'', and it must never end the program.  This is
+    also why \texttt{std::thread} is of no use for ulmBLAS: it throws an
+    exception when it cannot start a thread.  The thread pool of ulmBLAS
+    does not throw and does not abort: a thread that cannot be started
+    leaves the pool smaller, and the computation runs on the threads that
+    exist, in the worst case on the calling thread alone.  Later parts need
+    such a layer on top of POSIX threads; the \texttt{Thread} of this
+    chapter is only its lowest level.
+  \item \texttt{join} waits for the end of the thread.  If it was not
+    called, the destructor does it, like \texttt{std::jthread} in C++20.
+    Through \texttt{job()} we read the results of the job after
+    \texttt{join}.
+\end{itemize}
+
+\mojofile{II-02/hello.mojo}
+
+\transcript{thread-hello}
+
+The two greetings may come in the other order.
+
+\section{A Data Race}
+
+Two threads increment one counter, 10~million times each:
+
+\mojofile{II-02/race.mojo}
+
+\transcript{thread-race}
+
+\begin{itemize}
+  \item With a load and a store, each of them atomic, both threads may load
+    the same value and store the same value plus one: one increment is
+    lost.  About half of them are.
+  \item \texttt{fetch\_add} reads, adds and writes in one atomic operation,
+    and no increment is lost.  \texttt{RELAXED} is enough: the counter
+    orders no other memory.
+  \item Why not a plain \texttt{p[] += 1}?  It is a data race, so undefined
+    behavior, and the compiler may combine the whole loop into one addition.
+    Then the result is correct by chance.  The relaxed atomic operations
+    forbid that and show the lost updates honestly.
+\end{itemize}
+
+\section{What We Need in the End}
+\label{sec:need}
+
+The \texttt{Thread} of this chapter is the lowest level.  Two parts of
+ulmBLAS show what a BLAS needs on top of it: its thread pool and its memory
+pool.
+
+\subsection{A Thread Pool}
+
+The \texttt{Thread} of this chapter starts one thread for one job.  A BLAS
+needs something else: a pool of threads that is started once and then runs
+one parallel region after the other, fast enough for a level~2 function on
+a small matrix.  The thread pool of ulmBLAS shows what that takes.  It is
+in the file \texttt{ulmblas/auxiliary/threadpool.h}:
+
+\begin{itemize}
+  \item \textbf{One call for fork and join.}  \texttt{run(nt, f)} calls
+    \texttt{f(tid, nt)} for \texttt{tid}${} = 0, \ldots, \texttt{nt} - 1$
+    and returns when all calls have returned.  The calling thread is
+    thread~0 and works too; the others are workers of the pool.
+  \item \textbf{One pool for the process.}  It is created at the first
+    call, in static storage, and never destroyed.  The workers are started
+    when a region needs them and then wait for the next region.
+  \item \textbf{Nothing throws, nothing aborts.}  Starting a thread returns
+    \texttt{false} if it fails, and the region runs on the workers that
+    exist.  A call from inside a region (nested), and a call while another
+    thread of the application uses the pool, run \texttt{f(0, 1)} on the
+    calling thread.  The result is always computed, at worst on one
+    thread.
+  \item \textbf{Waking the workers.}  The caller publishes the job (a
+    function, its data, the number of threads) like a sequence lock: a
+    generation counter that is odd while the job is written and even when
+    it is complete.  A waiting worker first spins on that counter, by
+    default for 0.1~seconds, as OpenBLAS does, and only then sleeps on a
+    condition variable.  A region that follows soon after the last one
+    then starts without a system call.
+  \item \textbf{Waiting for the end.}  The caller counts down the workers
+    that have not finished and waits with a backoff: spinning with a hint
+    to the processor, after a while giving the processor away.  Barriers
+    inside a region work the same way; for many threads there is a barrier
+    built as a tree.
+  \item \textbf{The number of threads} comes from a function call, from
+    \texttt{ULMBLAS\_NUM\_THREADS} or \texttt{OMP\_NUM\_THREADS}, or from
+    the processor: on Linux the processors the process may run on, on
+    macOS the performance cores.  On Linux the threads can also be pinned
+    to processors.
+  \item \textbf{After \texttt{fork()}} the child process has only one
+    thread.  A handler resets the pool there, and the workers are started
+    again when they are needed.
+\end{itemize}
+
+What that means for Mojo~1.2:
+
+\begin{center}
+  \begin{tabular}{>{\raggedright\arraybackslash}p{5.6cm}
+                  >{\raggedright\arraybackslash}p{8.4cm}}
+    \toprule
+    ulmBLAS & Mojo~1.2 \\
+    \midrule
+    start a thread, \texttt{false} on failure & \texttt{pthread\_create}
+      through the FFI, as in this chapter, but with a result instead of
+      \texttt{abort} \\
+    the job as a function and its data & a generic function with
+      \texttt{abi("C")}, like \texttt{\_start} \\
+    mutex, condition variable & not in the standard library: POSIX
+      threads through the FFI \\
+    atomics and fences & \texttt{std.atomic} \\
+    a hint to the processor while spinning & the instruction
+      \texttt{yield} as inline assembly \\
+    a flag per thread (\texttt{thread\_local}) for nested calls & still
+      to be checked \\
+    the handler for \texttt{fork()} & \texttt{pthread\_atfork} through the
+      FFI \\
+    \bottomrule
+  \end{tabular}
+\end{center}
+
+\subsection{A Memory Pool}
+
+The level~2 and level~3 functions pack their operands into buffers, and
+the LAPACK functions need work space.  In ulmBLAS a function takes its
+buffers from a memory pool at the beginning of a call and returns them at
+the end (\texttt{ulmblas/auxiliary/memorypool.h}); the work space of
+LAPACK is a small class that does this in its constructor and destructor.
+Why not simply allocate and free?  The comments in the code give the
+measurements, on an Apple~M5:
+
+\begin{itemize}
+  \item Allocating and freeing the buffers in every call made DGEMM up to
+    two times slower for $n \le 256$ (for $n = 8$: 0.39 instead of
+    0.20~microseconds).  The calls of \texttt{malloc} and \texttt{free}
+    themselves took little time, but the allocator marks freed large blocks
+    for later reclamation, and the whole call, packing and micro kernel,
+    became slower.  The blocks have to be kept.
+  \item An earlier pool shared by all threads (lists of free blocks behind
+    a mutex) kept them, but its bookkeeping took about a third of the time
+    of a DGEMM with $m = n = k = 16$.
+\end{itemize}
+
+So the pool now works like this:
+
+\begin{itemize}
+  \item \textbf{A cache per thread, without a lock.}  Each thread keeps up
+    to 16 released blocks per element type and hands them out again for
+    the same size.  If the cache is full, a block of another size that is
+    not in use makes room.  A block released by another thread is freed.
+  \item \textbf{Why there is always a block that is not in use.}  A thread
+    holds blocks only while a call runs, and the calls nest only a few
+    levels deep: a LAPACK function holds at most four or five work spaces
+    at the same time, the level~3 function it calls at most four packing
+    buffers, and a micro kernel for small matrices one more.  So a thread
+    never has more than about ten blocks of one element type in use, fewer
+    than the 16 entries of its cache, and a full cache always contains
+    blocks that are not in use.  This is a rule for every new function:
+    if a thread could hold more blocks than the cache has entries, the
+    pool would not keep a new block, and that block would be allocated and
+    freed in every call again, the slow case measured above.
+  \item \textbf{Freed when the thread ends.}  The cache lives in
+    thread-specific storage of the operating system (a key of POSIX
+    threads), whose callback frees it when the thread ends.  It is not a
+    \texttt{thread\_local} object with a destructor: that would need parts
+    of the C++ runtime which ulmBLAS does not link.
+  \item \textbf{Aligned blocks}, because the micro kernels read the packed
+    panels with aligned loads.
+  \item \textbf{Out of memory ends the program}, with a message, as in
+    BLIS.  Here there is no fallback as for threads: a BLAS function cannot
+    report the failure, and returning without computing would leave wrong
+    results.  An exception must not pass through the C and Fortran
+    interfaces either.
+  \item \textbf{Bounded blocks.}  The size of every block is bounded by a
+    constant (the block sizes and the number of threads), never
+    proportional to the dimensions of the problem.  The pool records the
+    largest block that was requested, so that tests can check this rule.
+\end{itemize}
+
+This is a special solution for a special domain, and that is the point.
+A general allocator has to work for every program that could be written:
+any number of blocks, of any size, freed by any thread in any order.  The
+pool of ulmBLAS does not.  It knows how its users behave: few blocks per
+thread, of a few sizes that repeat from call to call, bounded by
+constants.  That knowledge makes it simple and fast, and the rules above
+are what it relies on.  The same holds for the thread pool, which knows
+that a parallel region follows soon after the last one, and for most of
+what follows in this tutorial.  We do not solve every imaginable problem;
+we solve problems about which we know something, and we use what we know.
+
+What that means for Mojo~1.2:
+
+\begin{center}
+  \begin{tabular}{>{\raggedright\arraybackslash}p{5.6cm}
+                  >{\raggedright\arraybackslash}p{8.4cm}}
+    \toprule
+    ulmBLAS & Mojo~1.2 \\
+    \midrule
+    aligned blocks & \texttt{alloc} with an alignment as a compile-time
+      parameter: \texttt{Layout[T, alignment=Alignment.of\_bytes[128]()]} \\
+    out of memory ends the program & \texttt{alloc} does that itself, with
+      the message ``alloc failed: returned a null pointer'', but without
+      saying which buffer \\
+    thread-specific storage, freed when the thread ends &
+      \texttt{pthread\_key\_create} through the FFI, with a generic
+      function with \texttt{abi("C")} as the callback \\
+    the largest block, for the tests & \texttt{std.atomic} \\
+    \bottomrule
+  \end{tabular}
+\end{center}
+
+mojo-gemm does not have such a pool yet.  Its GEMM gets the packing
+buffers from the caller, who keeps them from call to call.  The workers of
+its parallel Cholesky factorization, however, create their buffers anew in
+every factorization: exactly what the first measurement above warns
+against.
+
+Part~II builds these pieces one by one; each gap that Mojo leaves goes on
+the wish list at the end of the part.
+
+% ===========================================================================
+\chapter{A Lock-Free Ring for One Producer and One Consumer}
+\label{ch:spsc}
+% ===========================================================================
+
+In the lecture
+\href{https://www.mathematik.uni-ulm.de/numerik/hpc/ss22/hpc0/index.html}{HPC0}
+we work close to the hardware, and a UART (universal asynchronous
+receiver-transmitter) delivers the bytes typed on a terminal.  The bytes
+arrive when they arrive, and the program takes them when it gets to it, so
+a FIFO (first in, first out) buffer sits between the two.  In
+\href{https://github.com/michael-lehn/ulm-on-ice}{ulm-on-ice}, the ULM
+(Ulm Lecture Machine) on an FPGA (field-programmable gate array), this FIFO
+is a circuit: a block of memory with a read pointer and a write pointer.
+The pointers have one bit more than an address needs, so that a full and an
+empty FIFO can be told apart.
+
+In software the same FIFO connects two threads: one producer, which plays
+the part of the UART, and one consumer.  The buffer has a fixed capacity,
+and neither side ever blocks or takes a lock: \texttt{try\_push} fails
+when the queue is full, \texttt{try\_pop} when it is empty.  Everything
+the producer did before a push must happen before everything the consumer
+does after the pop of that value.
+
+The design is the classic ring for SPSC (single producer, single consumer),
+the software version of the circuit: two counters that run freely, \texttt{tail}, written only by the producer,
+and \texttt{head}, written only by the consumer.  \texttt{tail - head} is
+the number of values, so full (the capacity) and empty (zero) differ, and
+no slot is wasted.  \texttt{c \& mask} is the slot of counter~\texttt{c}.
+The producer writes the slot and then stores \texttt{tail} with release;
+the consumer loads \texttt{tail} with acquire and then reads the slot.  In
+the other direction, the consumer stores \texttt{head} with release after
+it has read the slot, and the producer loads \texttt{head} with acquire
+before it writes the slot again.  Each side keeps a copy of the other
+side's counter and reads the real one only when the ring looks full or
+empty.
+
+\section{Choosing the Memory Order}
+\label{sec:memorder}
+
+Atomics are highly unintuitive, and it is easy to make mistakes that no
+test on one thread finds.  My approach is therefore always the same:
+
+\begin{enumerate}
+  \item Make every shared variable an atomic, and give every operation the
+    ordering \texttt{SEQUENTIAL}, the default.  Then the program behaves
+    as if the operations of all threads were interleaved in one order, and
+    only the algorithm has to be right.
+  \item Relax step by step, and test after each step.  An atomic that is
+    not used for message passing becomes \texttt{RELAXED}: a counter for
+    statistics, or a variable that only its own thread writes and reads.
+  \item For an atomic that is used for message passing, find the
+    synchronization points: the store with which one thread says ``the data
+    is ready'' becomes \texttt{RELEASE}, the load with which the other
+    thread learns it becomes \texttt{ACQUIRE}.  Everything written before
+    the release is then visible after the acquire.
+\end{enumerate}
+
+In this ring the synchronization points are easy to find:
+
+\begin{center}
+  \begin{tabular}{lll}
+    \toprule
+    operation & ordering & why \\
+    \midrule
+    producer loads \texttt{tail} & relaxed & its own counter \\
+    producer stores \texttt{tail} & release & ``the slot is written'' \\
+    consumer loads \texttt{tail} & acquire & then it reads the slot \\
+    consumer loads \texttt{head} & relaxed & its own counter \\
+    consumer stores \texttt{head} & release & ``the slot is free'' \\
+    producer loads \texttt{head} & acquire & then it writes the slot \\
+    \bottomrule
+  \end{tabular}
+\end{center}
+
+The slots themselves are plain memory: the two pairs of release and
+acquire order every access to them.
+
+\begin{handson}
+Create \texttt{code/II-03} and type the ring and the programs of this
+chapter.
+\end{handson}
+
+\mojofile{II-03/ring.mojo}
+
+The C++ version and the Mojo version correspond line by line:
+
+\begin{center}
+  \small
+  \begin{tabular}{ll}
+    \toprule
+    C++ & Mojo \\
+    \midrule
+    \texttt{std::atomic<std::size\_t> tail} &
+      \texttt{var tail: Atomic[UInt64]} \\
+    \texttt{tail.store(t + 1, std::memory\_order\_release)} &
+      \texttt{tail.store[ordering=RELEASE](t + 1)} \\
+    \texttt{head.load(std::memory\_order\_acquire)} &
+      \texttt{head.load[ordering=ACQUIRE]()} \\
+    \texttt{std::optional<std::uint64\_t>} & \texttt{Optional[UInt64]} \\
+    \texttt{alignas(128)} & a field of 128 bytes in between \\
+    \bottomrule
+  \end{tabular}
+\end{center}
+
+\begin{itemize}
+  \item The ordering is a compile-time parameter of \texttt{load} and
+    \texttt{store}.  So it can also be a parameter of the ring:
+    \texttt{PUBLISH} is the ordering of the store of \texttt{tail}, and
+    the test below runs the right version and the wrong one from the same
+    source.
+  \item The two counters lie on cache lines of their own, 128~bytes on
+    Apple's processors, so that a store by one thread does not take the
+    line away from the other thread.  Mojo has no \texttt{alignas} for
+    fields; a field of 128~bytes between them does the same.
+  \item \texttt{(not Movable)} forbids moving the ring.  Without it, the
+    ring would be movable, because all its fields are, also the atomics.
+    A ring that two threads use must stay where it is.
+\end{itemize}
+
+On one thread, exactly four values fit into a ring of capacity~4:
+
+\mojofile{II-03/ring_demo.mojo}
+
+\transcript{ring-demo}
+
+\section{Two Threads}
+
+The producer passes $1, \ldots, n$ through the ring, and the consumer
+counts the values that do not arrive in order.  Ten million values go
+through a ring of capacity~1024, one million each through rings of
+capacity~1 and~2, which are full or empty most of the time:
+
+\mojofile{II-03/ring_test.mojo}
+
+\transcript{ring-test}
+
+With a relaxed store of \texttt{tail}, nothing orders the write of the slot
+before the store of the counter.  The processor of the M5, like all Arm
+processors, may make the two stores visible in the other order, and the
+consumer then reads a slot that has not been written yet.  How many values
+go wrong differs from run to run, and some runs find no error at all.  On
+x86 processors, which
+make stores visible in program order, the wrong version usually passes.
+Only a tool finds the error reliably: ThreadSanitizer, which Mojo supports
+with \texttt{--sanitize thread}.
+
+\mojofile{II-03/ring_tsan.mojo}
+
+\transcript{ring-tsan}
+
+The version with release passes without a warning, the one with relaxed
+gets a report of a data race in the consumer.
+
+% ===========================================================================
+\chapter{A Ring That Drops the Oldest Value}
+\label{ch:dropring}
+% ===========================================================================
+
+A camera delivers frames faster than the processing can take them at
+times.  Waiting is not an option for the camera, and an old frame is worth
+less than a new one.  So \texttt{push} never fails: when the ring is full,
+it drops the oldest value and counts the drop.  Neither side blocks, takes a
+lock or allocates memory.
+
+The camera is the motivation, but the real reason for this chapter is
+another one: this ring is the benchmark example for understanding memory
+order.  It differs from the ring of Chapter~\ref{ch:spsc} in only a few
+lines, and each of them changes where the threads synchronize:
+
+\begin{itemize}
+  \item To drop the oldest value, the producer moves \texttt{head} forward.
+    So \texttt{head} gets a second writer, and both sides move it with a
+    compare-exchange from $h$ to $h + 1$: whoever succeeds owns value~$h$,
+    as received or as dropped.
+  \item After a drop, the producer writes the slot of the dropped value,
+    which the consumer may be reading at that moment.  So the slots are
+    accessed atomically, and the consumer keeps the value it has read only
+    if its exchange succeeds afterwards.
+  \item The consumer's copy of \texttt{tail} may now fall behind
+    \texttt{head}, so the test for empty compares with a sign.
+\end{itemize}
+
+Start again with \texttt{SEQUENTIAL} everywhere, and relax.  The counter of
+the drops is not used for message passing; it becomes relaxed at once.  The
+slots are now atomics as well, but relaxed: a value that may have been
+overwritten is discarded anyway.  The synchronization points are much
+harder to find than in the first ring:
+
+\begin{center}
+  \begin{tabular}{>{\raggedright\arraybackslash}p{4.4cm}
+                  >{\raggedright\arraybackslash}p{2.9cm}
+                  >{\raggedright\arraybackslash}p{6.6cm}}
+    \toprule
+    operation & ordering & why \\
+    \midrule
+    producer stores \texttt{tail} & release & ``the slot is written'', as
+      before \\
+    consumer loads \texttt{tail} & acquire & as before \\
+    consumer exchanges \texttt{head} & release, relaxed on failure &
+      ``the slot is free'', and only now the value it read is its own; a
+      failure means: try again \\
+    producer loads \texttt{head} & acquire & then it writes the slot \\
+    producer exchanges \texttt{head} (a drop) & acquire, also on failure &
+      either way it then writes a slot that the consumer freed with a
+      release \\
+    the slots & relaxed & a value is kept only if the exchange succeeds \\
+    the counter of drops & relaxed & a statistic, no message \\
+    \bottomrule
+  \end{tabular}
+\end{center}
+
+The exercises at the end of the chapter are the mistakes one makes on the
+way.
+
+\begin{handson}
+Create \texttt{code/II-04} and type the ring and the programs of this
+chapter.
+\end{handson}
+
+\mojofile{II-04/drop_ring.mojo}
+
+\begin{itemize}
+  \item The slots are a plain list, accessed with the static functions
+    \texttt{Atomic[UInt64].load} and \texttt{store} on a pointer, like
+    \texttt{std::atomic\_ref} in C++20.  C++ needs an array of
+    \texttt{std::atomic} for that, or \texttt{atomic\_ref}.
+  \item \texttt{compare\_exchange} takes the orderings for success and
+    failure as compile-time parameters.  The producer acquires in both
+    cases, because it then writes a slot that the consumer has freed with
+    the release of its exchange.
+  \item \texttt{bitcast[DType.int64]} reinterprets the difference of two
+    counters as a signed number, as \texttt{static\_cast<std::ptrdiff\_t>}
+    does in C++.
+  \item \texttt{try\_pop} retries only after a drop.  So it is lock-free,
+    but not wait-free: a producer that drops faster than the consumer takes
+    values can make it retry again and again.
+\end{itemize}
+
+With 1, 2, 3 pushed, 1 popped and 4 to 8 pushed, the pushes of 6, 7 and 8
+drop 2, 3 and~4:
+
+\mojofile{II-04/drop_demo.mojo}
+
+\transcript{drop-demo}
+
+\section{Two Threads}
+
+The producer pushes $1, \ldots, n$ and pauses for 20~microseconds after
+every 1000 values, so that the consumer catches up and finds the ring
+empty.  The consumer pauses after every 300 values, so that the ring
+overflows; for capacities 1 and~2 only after every 3000, so that it
+competes with the drops for the oldest value most of the time.  The values
+must increase strictly, the received and the dropped ones must add up
+to~$n$, and the last one must be~$n$:
+
+\mojofile{II-04/drop_test.mojo}
+
+\transcript{drop-test}
+
+ThreadSanitizer reports nothing for this test, with fewer values.
+
+\section{Exercises}
+
+The pitfalls of the two rings, each a small change:
+
+\begin{enumerate}
+  \item In the ring of Chapter~\ref{ch:spsc}, test for full with
+    \texttt{t - head\_cache > capacity} instead of \texttt{==}.  Which
+    value is lost, and which test finds it?
+  \item In the drop ring, let both sides move \texttt{head} with a plain
+    store of $h + 1$ instead of a compare-exchange.  What happens to the
+    values, and why do the tests on one thread still pass?
+  \item Let the consumer claim the value with the exchange first and read
+    the slot afterwards.  Which value does it return when the producer is
+    fast?
+  \item Test for empty with \texttt{h == tail\_cache}.  Run
+    \texttt{drop\_demo.mojo}.
+  \item Access the slots with plain loads and stores.  The tests still
+    pass.  What does ThreadSanitizer say, and why is it right?
+\end{enumerate}
+
+% ===========================================================================
+\chapter{Special-Purpose Memory Pools}
+\label{ch:pools}
+% ===========================================================================
+
+A general-purpose allocator such as \texttt{malloc} has to work for every
+program: any number of blocks, of any size, freed by any thread in any
+order.  A special-purpose pool knows more about its users and is simpler
+and faster for it.  Section~\ref{sec:need} showed the memory pool of
+ulmBLAS.  This chapter builds two other classic ones.  They are not what
+ulmBLAS uses, but they are the standard exercises for understanding how
+such pools are made: an arena for one thread, and a lock-free pool of
+blocks for any number of threads.
+
+\begin{handson}
+Create \texttt{code/II-05} and type the two pools and the programs of this
+chapter.
+\end{handson}
+
+\section{An Arena}
+
+An arena (also called a bump allocator) hands out memory from one buffer by
+moving an offset forward, and releases everything at once with
+\texttt{reset()}, for instance at the end of every cycle of a loop.  The
+high-water mark records the largest offset so far: after a few cycles it
+tells how large the buffer must be.
+
+\mojofile{II-05/arena.mojo}
+
+The idea fits into a paragraph; the hard part is the arithmetic at the
+edges:
+
+\begin{itemize}
+  \item The alignment applies to the address, not to the offset, because
+    the buffer may start at any address.  \texttt{-next \& (alignment - 1)}
+    is the distance from \texttt{next} up to the next multiple of the
+    alignment.
+  \item The test for the fit must not overflow for any size.  The sum in
+    \texttt{offset + padding + size > capacity} could overflow; the
+    comparison with what is left cannot.
+  \item A block that does not fit gives \texttt{None} and changes nothing.
+\end{itemize}
+
+The demo starts the arena at an odd address on purpose:
+
+\mojofile{II-05/arena_demo.mojo}
+
+\transcript{arena-demo}
+
+Cycle~2 asks for 8~bytes more than cycle~1 and uses no more of the buffer:
+its block~\texttt{b} ends where the 16-byte alignment of~\texttt{c} needs
+no padding.  The high-water mark of a real program comes from such cycles,
+not from adding up the sizes.
+
+\section{A Lock-Free Pool of Blocks}
+
+A fixed number of blocks of one size, created once.  \texttt{allocate}
+returns a free block or \texttt{None}, \texttt{deallocate} returns a
+block, both from any thread at the same time, without a lock and without
+allocating memory.  And the memory guarantee: everything a thread did with
+a block before it returned it happens before everything the next owner
+does after it got it.
+
+The free blocks form a stack of block indices, a Treiber stack.
+\texttt{allocate} reads the head~$(i, t)$, the index~$i$ of the first free
+block and a tag~$t$, then the link $j = \mathit{next}[i]$, and replaces the
+head by $(j, t + 1)$ with a compare-exchange.  \texttt{deallocate} sets the
+link of its block to the first free block and makes its block the first,
+with the same kind of exchange.
+
+\mojofile{II-05/block_pool.mojo}
+
+\begin{itemize}
+  \item \textbf{The tag} is the answer to the ABA problem: a value changes
+    from A to B and back to A, and a compare-exchange does not notice.  A
+    thread reads the head~$i$ and the link $\mathit{next}[i] = j$, and is
+    delayed.  Meanwhile other threads allocate $i$ and~$j$ and return~$i$.
+    The index in the head is $i$ again; without a tag the delayed exchange
+    succeeds and makes the allocated block~$j$ the first free one.  With
+    the tag, the head is no longer $(i, t)$, and the exchange fails.
+    Index and tag fit into 64~bits, so no exchange of 128~bits is needed.
+  \item \textbf{The links lie in an array of their own}, not in the free
+    blocks.  A thread may read the link of a block that another thread has
+    just allocated; the value is discarded when the exchange fails.  In the
+    block, that read would race with the new owner, who writes the block.
+    The links are accessed atomically, because a \texttt{deallocate} may
+    set a link at the same moment.
+  \item \textbf{The memory order}, found as in Section~\ref{sec:memorder}: the exchange
+    in \texttt{deallocate} is the message ``this block is free'', so it
+    releases; that publishes the link and everything the caller wrote into
+    the block.  The load and the exchange in \texttt{allocate} acquire,
+    also when the exchange fails, because the head it gets then is used to
+    read a link.  The links themselves are relaxed: the head orders them.
+  \item \texttt{weak=True}: a weak compare-exchange may fail even if the
+    values are equal.  In a loop that tries again anyway, that is allowed,
+    and on processors that build the exchange from a pair of load and
+    store instructions it is cheaper.
+  \item The memory comes from \texttt{alloc} with an alignment of 16~bytes,
+    as memory from \texttt{malloc}.  An \texttt{Allocation} must be given
+    back with \texttt{dealloc} (Section~\ref{sec:alloc}), which
+    \texttt{\_\_deinit\_\_} does.
+\end{itemize}
+
+\mojofile{II-05/pool_demo.mojo}
+
+\transcript{pool-demo}
+
+\section{Many Threads}
+
+Sixteen threads share a pool of four blocks.  Each takes a block 200000
+times, writes a mark into all its words, reads them back twice and returns
+the block.  A block that two threads hold at the same time shows up as a
+wrong mark.  At the end exactly four blocks must be left; the count stops
+after five, because a broken free list may contain a cycle.  The test runs
+the pool with the tag and without it:
+
+\mojofile{II-05/pool_test.mojo}
+
+\transcript{pool-test}
+
+Without the tag, two threads get the same block, and the free list no
+longer has four blocks.  The tests on one thread would never show it: the
+error needs a thread that is delayed between its load and its exchange.
+With the tag, ThreadSanitizer finds nothing in this test (with fewer
+rounds): the blocks are plain memory, and the release and acquire of the
+head order the writes of one owner before those of the next.
+
+The \texttt{Thread}s live in a \texttt{List}, which is possible because a
+\texttt{Thread} may move.  But a \texttt{for} loop over the list does not
+compile: iterating over a \texttt{List} requires elements that can be
+copied, and a \texttt{Thread} cannot.  So the loop runs over the indices.
+
+\section{Exercises}
+
+\begin{enumerate}
+  \item Add to the arena a function \texttt{mark()} that returns the
+    current offset, and \texttt{release\_to(m)}, which goes back to it: a
+    stack of allocations.
+  \item Put the links of the pool into the free blocks, as a pool for one
+    thread would.  The test still passes.  What does ThreadSanitizer say,
+    and why is it right?
+  \item Make the exchanges of the pool relaxed.  Run the test several times,
+    and with ThreadSanitizer.
+  \item Protect a plain free list with a \texttt{BlockingSpinLock}
+    (Chapter~\ref{ch:threads-status}) and compare the time of the test.
+    Why is a lock still not allowed by the interface, even if it were
+    faster?
+\end{enumerate}
+
+% ===========================================================================
+\chapter*{Still to Come in Part~II}
+\addcontentsline{toc}{chapter}{Still to Come in Part~II}
+% ===========================================================================
+
+\begin{itemize}
+  \item Master and workers, as in the lecture: a mutex and a condition
+    variable of our own over POSIX threads, a thread pool that returns
+    futures, and a pool with join and terminate.
+  \item Fork and join, as in the lecture and in ulmBLAS, compared with
+    \texttt{sync\_parallelize}: a thread pool for BLAS that neither throws
+    nor aborts, in which a thread that cannot be started leaves the pool
+    smaller.
+  \item A memory pool with a cache per thread for the packing buffers and
+    the work space, as in ulmBLAS (Section~\ref{sec:need}).
+  \item Tasks with dependencies, in a simple form: the preparation for a
+    Cholesky factorization in the style of PLASMA.
+  \item A wish list for the standard library, collected from this part:
+    so far a type for threads, a mutex and a condition variable,
+    thread-specific storage, closures
+    that can be passed to a thread, alignment of fields, and atomics that
+    cannot be moved by accident.
+\end{itemize}
 
 \end{document}

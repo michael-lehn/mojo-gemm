@@ -2,5 +2,5 @@ $ mojo run pointers.mojo
 p[]                = 1.0
 p[unsafe_offset=2] = 3.0
 x                  = [1.0, 2.0, 30.0, 40.0, 5.0]
-p                  = 0x107e08000
-q                  = 0x107e08018
+p                  = 0x108578000
+q                  = 0x108578018

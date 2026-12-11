@@ -1,4 +1,4 @@
 $ mojo build -Xlinker -t hello.mojo | grep -v -e libclang_rt -e /usr/lib/system/
-/var/folders/84/3c52dtxx6xs_8r1q87cp2qxc0000gn/T/mojo_archive-0159f54.a
+/var/folders/84/3c52dtxx6xs_8r1q87cp2qxc0000gn/T/mojo_archive-ef19835.a
 <project>/.pixi/envs/default/lib/libKGENCompilerRTShared.dylib
 /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/lib/libSystem.tbd

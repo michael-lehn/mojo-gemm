@@ -1,0 +1,4 @@
+$ mojo build -O3 -I ../II-02 ring_test.mojo -o ring_test && ./ring_test
+capacity 1024  values 10000000  errors with release: 0  with relaxed: 2692
+capacity 1  values 1000000  errors with release: 0  with relaxed: 1
+capacity 2  values 1000000  errors with release: 0  with relaxed: 0

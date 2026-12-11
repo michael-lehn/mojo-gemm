@@ -1,0 +1,4 @@
+$ mojo run hello.mojo
+hello from thread 1
+hello from thread 2
+jobs where the threads ran them: True True

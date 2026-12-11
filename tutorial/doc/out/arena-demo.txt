@@ -1,0 +1,5 @@
+$ mojo run arena_demo.mojo
+cycle 0  b % 8 = 0  c % 16 = 0  used 31  high water 31
+cycle 1  b % 8 = 0  c % 16 = 0  used 47  high water 47
+cycle 2  b % 8 = 0  c % 16 = 0  used 47  high water 47
+does not fit: False  used 0

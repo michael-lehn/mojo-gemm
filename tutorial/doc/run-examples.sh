@@ -110,6 +110,7 @@ run matrix           $S 30  mojo run matrix.mojo
 run lifetime-tracked $S 5   mojo run lifetime_tracked.mojo
 run lifetime         $S 5   mojo run lifetime.mojo
 run dangling         $S 5   mojo run dangling.mojo
+run sizes            $S 8   mojo run sizes.mojo
 run alloc            $S 5   mojo run alloc.mojo
 run alloc-error      $S 3   mojo run alloc_error.mojo
 
@@ -146,3 +147,28 @@ run overload-one   $S/overload 5 mojo run one_module.mojo
 run overload-two   $S/overload 1 "mojo run two_modules.mojo 2>&1 | grep error:"
 run overload-qual  $S/overload 5 mojo run qualified.mojo
 run print-error    $S/overload 2 "mojo run print_error.mojo 2>&1 | grep error:"
+
+# Part II, chapter 2: a thread of our own
+S=II-02
+run thread-hello    $S 5   mojo run hello.mojo
+run thread-race     $S 3   mojo run race.mojo
+
+# Part II, chapter 3: a lock-free ring for one producer and one consumer
+S=II-03
+run ring-demo       $S 12  mojo run ring_demo.mojo
+run ring-test       $S 5   "mojo build -O3 -I ../II-02 ring_test.mojo -o ring_test && ./ring_test"
+run ring-tsan       $S 6   "mojo build -O1 --sanitize thread -I ../II-02 ring_tsan.mojo -o ring_tsan && ./ring_tsan release 2>&1 | grep -E 'WARNING|errors with' ; ./ring_tsan relaxed 2>&1 | grep -E 'WARNING|errors with|SUMMARY' | sed -E 's/ in threads::.*Consumer,P=2.*/ in the consumer (P=RELAXED)/'"
+( cd "$ROOT/code/$S" && rm -f ring_test ring_tsan )
+
+# Part II, chapter 4: a ring that drops the oldest value
+S=II-04
+run drop-demo       $S 5   mojo run drop_demo.mojo
+run drop-test       $S 5   "mojo build -O3 -I ../II-02 drop_test.mojo -o drop_test && ./drop_test"
+( cd "$ROOT/code/$S" && rm -f drop_test )
+
+# Part II, chapter 5: special-purpose memory pools
+S=II-05
+run arena-demo      $S 5   mojo run arena_demo.mojo
+run pool-demo       $S 4   mojo run pool_demo.mojo
+run pool-test       $S 4   "mojo build -O3 -I ../II-02 pool_test.mojo -o pool_test && ./pool_test"
+( cd "$ROOT/code/$S" && rm -f pool_test )

@@ -1,0 +1,8 @@
+$ mojo run sizes.mojo
+size_of[Float64]():                  8
+size_of[SIMD[DType.float64, 8]]():   64
+size_of(p), tracked origin:          8
+size_of(q), MutUntracked:            8
+size_of(c), ImmUntracked:            8
+size_of[List[Float64]]():            24
+same address: True

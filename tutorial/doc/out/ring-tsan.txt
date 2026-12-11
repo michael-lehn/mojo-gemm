@@ -1,0 +1,5 @@
+$ mojo build -O1 --sanitize thread -I ../II-02 ring_tsan.mojo -o ring_tsan && ./ring_tsan release 2>&1 | grep -E 'WARNING|errors with' ; ./ring_tsan relaxed 2>&1 | grep -E 'WARNING|errors with|SUMMARY' | sed -E 's/ in threads::.*Consumer,P=2.*/ in the consumer (P=RELAXED)/'
+errors with release: 0
+WARNING: ThreadSanitizer: data race (pid=26743)
+SUMMARY: ThreadSanitizer: data race (ring_tsan:arm64+0x10000242c) in the consumer (P=RELAXED)
+errors with relaxed: 0

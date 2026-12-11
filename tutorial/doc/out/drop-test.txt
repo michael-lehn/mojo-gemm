@@ -1,0 +1,4 @@
+$ mojo build -O3 -I ../II-02 drop_test.mojo -o drop_test && ./drop_test
+capacity 64  received 599764  dropped 1400236  errors 0  -> ok
+capacity 1  received 621450  dropped 378550  errors 0  -> ok
+capacity 2  received 760979  dropped 239021  errors 0  -> ok

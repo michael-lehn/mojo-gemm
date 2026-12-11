@@ -1,0 +1,4 @@
+$ mojo run pool_demo.mojo
+three blocks: True True True  a fourth: False
+16 bytes apart: 16 16
+b comes back: True

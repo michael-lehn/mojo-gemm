@@ -1,0 +1,3 @@
+$ mojo run race.mojo
+load, +1, store: 10049739 of 20000000
+fetch_add:       20000000 of 20000000

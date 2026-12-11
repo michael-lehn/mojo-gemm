@@ -1,7 +1,7 @@
 $ mojo build dot_bench.mojo && ./dot_bench && mojo build -D ASSERT=none dot_bench.mojo && ./dot_bench
 n = 1000  runs = 1000000  result = 500000000.0
-time per dot: 739.49 ns
-GFLOPS:       2.704566660806772
+time per dot: 722.117 ns
+GFLOPS:       2.7696342836410164
 n = 1000  runs = 1000000  result = 500000000.0
-time per dot: 735.007 ns
-GFLOPS:       2.7210625204930023
+time per dot: 711.798 ns
+GFLOPS:       2.8097859224105717
