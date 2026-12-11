@@ -1,3 +1,3 @@
 $ mojo build -O3 -I ../II-02 pool_test.mojo -o pool_test && ./pool_test
 tag  wrong marks: 0  blocks left: 4 (of 4)
-no tag  wrong marks: 429  blocks left: 5 (of 4)
+no tag  wrong marks: 530  blocks left: 5 (of 4)

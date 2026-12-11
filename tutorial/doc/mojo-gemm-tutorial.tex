@@ -3223,6 +3223,13 @@ edges:
   \item A block that does not fit gives \texttt{None} and changes nothing.
 \end{itemize}
 
+The pointer type \texttt{BytePtr} belongs to the class, so it is declared
+inside the struct, like a member type in C++.  Inside the struct, Mojo wants
+it written as \texttt{Self.BytePtr}; a bare \texttt{BytePtr} does not
+compile.  Outside it is \texttt{Arena.BytePtr}, where C++ writes
+\texttt{Arena::BytePtr}.  A module-level alias, as \texttt{Ptr} in
+Chapter~\ref{ch:pointers}, fits a module of free functions.
+
 The demo starts the arena at an odd address on purpose:
 
 \mojofile{II-05/arena_demo.mojo}

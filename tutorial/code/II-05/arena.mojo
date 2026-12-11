@@ -3,16 +3,16 @@
 # mark tells how large the buffer must be.
 from std.collections import Optional
 
-comptime BytePtr = Pointer[UInt8, MutUntrackedOrigin]
-
 
 struct Arena:
+    comptime BytePtr = Pointer[UInt8, MutUntrackedOrigin]
+
     var begin: Int  # the address of the buffer
     var capacity: Int
     var offset: Int  # the end of the last block: offset <= capacity
     var high: Int  # the largest offset so far
 
-    def __init__(out self, buffer: BytePtr, capacity: Int):
+    def __init__(out self, buffer: Self.BytePtr, capacity: Int):
         self.begin = Int(buffer)
         self.capacity = capacity
         self.offset = 0
@@ -20,7 +20,7 @@ struct Arena:
 
     # size bytes at an address that is a multiple of alignment (a power of
     # two); None if they do not fit, and then nothing has changed
-    def allocate(mut self, size: Int, alignment: Int) -> Optional[BytePtr]:
+    def allocate(mut self, size: Int, alignment: Int) -> Optional[Self.BytePtr]:
         # The address, not the offset, must be a multiple of the alignment.
         # -next & (alignment - 1) is the distance up to the next multiple.
         var next = self.begin + self.offset
@@ -31,7 +31,7 @@ struct Arena:
             return None
         self.offset += padding + size
         self.high = max(self.high, self.offset)
-        return BytePtr(unsafe_from_address=next + padding)
+        return Self.BytePtr(unsafe_from_address=next + padding)
 
     def reset(mut self):
         self.offset = 0  # the high-water mark stays

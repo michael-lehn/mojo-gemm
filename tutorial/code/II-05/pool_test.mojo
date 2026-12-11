@@ -2,7 +2,7 @@
 # times, writes a mark into all its 8 words, reads them back twice and
 # returns the block.  A block that two threads hold at the same time shows
 # up as a wrong mark.
-from block_pool import BlockPool, BytePtr
+from block_pool import BlockPool
 from threads import Runnable, Thread
 
 comptime THREADS = 16

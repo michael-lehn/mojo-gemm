@@ -4,34 +4,34 @@ from std.atomic import Atomic, Ordering
 from std.collections import Optional
 from std.memory.alloc import alloc, dealloc, Alignment, Allocation, Layout
 
-comptime NIL = UInt32(0xFFFFFFFF)  # no block
-comptime ALIGN = 16  # as memory from malloc
-comptime BytePtr = Pointer[UInt8, MutUntrackedOrigin]
-
 
 # The head packs the index of the first free block (low 32 bits) and a tag
 # (high 32 bits) that every change of the head increments (next_tag).
 # TAG = False keeps the tag at 0 and shows the ABA problem (a value
 # changes from A to B and back to A, and an exchange does not notice).
 struct BlockPool[TAG: Bool = True](not Movable):
+    comptime NIL = UInt32(0xFFFFFFFF)  # no block
+    comptime ALIGN = 16  # as memory from malloc
+    comptime BytePtr = Pointer[UInt8, MutUntrackedOrigin]
+
     var stride: Int  # the block size rounded up to ALIGN
-    var memory: Allocation[UInt8, alignment=Alignment.of_bytes[ALIGN]()]
+    var memory: Allocation[UInt8, alignment=Alignment.of_bytes[Self.ALIGN]()]
     # next[i]: the block after block i in the list of free blocks; in an
     # array of their own, accessed atomically (see the text)
     var next: List[UInt32]
     var head: Atomic[UInt64]
 
     def __init__(out self, block_size: Int, blocks: Int):
-        self.stride = (block_size + ALIGN - 1) // ALIGN * ALIGN
+        self.stride = (block_size + Self.ALIGN - 1) // Self.ALIGN * Self.ALIGN
         self.memory = alloc(
-            Layout[UInt8, alignment=Alignment.of_bytes[ALIGN]()](
+            Layout[UInt8, alignment=Alignment.of_bytes[Self.ALIGN]()](
                 count=self.stride * blocks
             )
         )
         self.next = List[UInt32](unsafe_uninit_length=blocks)
         for i in range(blocks):
-            self.next[i] = UInt32(i + 1) if i + 1 < blocks else NIL
-        self.head = Atomic[UInt64](Self.pack(0 if blocks > 0 else NIL, 0))
+            self.next[i] = UInt32(i + 1) if i + 1 < blocks else Self.NIL
+        self.head = Atomic[UInt64](Self.pack(0 if blocks > 0 else Self.NIL, 0))
 
     def __deinit__(deinit self):
         dealloc(self.memory^)
@@ -58,21 +58,21 @@ struct BlockPool[TAG: Bool = True](not Movable):
             .unsafe_offset(Int(i))
         )
 
-    def block(self, i: UInt32) -> BytePtr:
-        return BytePtr(
+    def block(self, i: UInt32) -> Self.BytePtr:
+        return Self.BytePtr(
             unsafe_from_address=Int(self.memory.unsafe_ptr())
             + Int(i) * self.stride
         )
 
     # a free block, None if the pool is exhausted
-    def allocate(mut self) -> Optional[BytePtr]:
+    def allocate(mut self) -> Optional[Self.BytePtr]:
         # Acquire, also when the exchange fails and reloads h: the thread
         # that pushed block i set next[i] and released head, and it was the
         # last to write block i.
         var h = self.head.load[ordering=Ordering.ACQUIRE]()
         while True:
             var i = Self.index(h)
-            if i == NIL:
+            if i == Self.NIL:
                 return None
             var j = Atomic[UInt32].load[ordering=Ordering.RELAXED](self.link(i))
             if self.head.compare_exchange[
@@ -83,7 +83,7 @@ struct BlockPool[TAG: Bool = True](not Movable):
                 return self.block(i)
 
     # returns block p to the pool
-    def deallocate(mut self, p: BytePtr):
+    def deallocate(mut self, p: Self.BytePtr):
         var i = UInt32((Int(p) - Int(self.memory.unsafe_ptr())) // self.stride)
         var h = self.head.load[ordering=Ordering.RELAXED]()
         while True:
