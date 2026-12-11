@@ -169,6 +169,8 @@ run drop-test       $S 5   "mojo build -O3 -I ../II-02 drop_test.mojo -o drop_te
 # Part II, chapter 5: special-purpose memory pools
 S=II-05
 run arena-demo      $S 5   mojo run arena_demo.mojo
+run arena-test      $S 4   "mojo build -O3 -I ../II-02 arena_test.mojo -o arena_test && ./arena_test"
+run arena-bench     $S 4   "mojo build -O3 -I ../II-02 arena_bench.mojo -o arena_bench && ./arena_bench"
 run pool-demo       $S 4   mojo run pool_demo.mojo
 run pool-test       $S 4   "mojo build -O3 -I ../II-02 pool_test.mojo -o pool_test && ./pool_test"
-( cd "$ROOT/code/$S" && rm -f pool_test )
+( cd "$ROOT/code/$S" && rm -f arena_test arena_bench pool_test )

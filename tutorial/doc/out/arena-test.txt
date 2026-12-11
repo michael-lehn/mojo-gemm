@@ -1,0 +1,3 @@
+$ mojo build -O3 -I ../II-02 arena_test.mojo -o arena_test && ./arena_test
+SharedArena  blocks: 4775  overlapping: 0  misaligned: 0
+Arena        blocks: 20624  overlapping: 15661  misaligned: 0

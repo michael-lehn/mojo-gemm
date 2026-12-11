@@ -4,7 +4,15 @@
 from std.collections import Optional
 
 
-struct Arena:
+# What a thread needs from an arena (Section "An Arena for Many Threads").
+trait Allocator:
+    def allocate(
+        mut self, size: Int, alignment: Int
+    ) -> Optional[Pointer[UInt8, MutUntrackedOrigin]]:
+        ...
+
+
+struct Arena(Allocator):
     comptime BytePtr = Pointer[UInt8, MutUntrackedOrigin]
 
     var begin: Int  # the address of the buffer

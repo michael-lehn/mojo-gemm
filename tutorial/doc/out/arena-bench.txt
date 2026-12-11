@@ -1,0 +1,4 @@
+$ mojo build -O3 -I ../II-02 arena_bench.mojo -o arena_bench && ./arena_bench
+shared arena: 1113 ms   one arena per thread: 3 ms
+shared arena: 1223 ms   one arena per thread: 2 ms
+shared arena: 1254 ms   one arena per thread: 2 ms

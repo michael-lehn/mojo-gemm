@@ -3191,8 +3191,10 @@ order.  A special-purpose pool knows more about its users and is simpler
 and faster for it.  Section~\ref{sec:need} showed the memory pool of
 ulmBLAS.  This chapter builds two other classic ones.  They are not what
 ulmBLAS uses, but they are the standard exercises for understanding how
-such pools are made: an arena for one thread, and a lock-free pool of
-blocks for any number of threads.
+such pools are made: an arena, first for one thread and then for many,
+and a lock-free pool of blocks for any number of threads.  The arena
+comes for one thread first, where the arithmetic is the only problem;
+going to many threads then adds atomics and nothing else.
 
 \begin{handson}
 Create \texttt{code/II-05} and type the two pools and the programs of this
@@ -3240,6 +3242,89 @@ Cycle~2 asks for 8~bytes more than cycle~1 and uses no more of the buffer:
 its block~\texttt{b} ends where the 16-byte alignment of~\texttt{c} needs
 no padding.  The high-water mark of a real program comes from such cycles,
 not from adding up the sizes.
+
+\section{An Arena for Many Threads}
+
+The arena above works for one thread: two threads that read the same
+offset get the same block.  For many threads, the offset becomes atomic,
+and the step ``read the offset, compute the padding, move the offset
+forward'' becomes a compare-exchange.  The arithmetic stays as it is.
+
+\mojofile{II-05/shared_arena.mojo}
+
+\begin{itemize}
+  \item \textbf{The loop}: the thread computes its block from the offset it
+    read and moves the offset only if it is still the same.  If another
+    thread was faster, the exchange fails, \texttt{offset} holds the new
+    value, and the thread computes its block again.  The padding depends on
+    the offset, so a \texttt{fetch\_add} of the size alone would not do.
+  \item \textbf{The memory order}, found as in Section~\ref{sec:memorder}:
+    the offset is not a message.  No thread reads what another thread
+    wrote into its block; every thread gets a range of its own.  That the
+    ranges do not overlap follows from atomicity alone: all exchanges of
+    one atomic variable happen in one order, and every exchange continues
+    from where the one before ended.  So everything is relaxed.  A program
+    that passes the content of a block to another thread needs its own
+    synchronization for that, as in Chapter~\ref{ch:spsc}.
+  \item \textbf{\texttt{reset}} only while no thread allocates, for
+    instance after \texttt{join()}, which is the synchronization point.
+    The high-water mark is updated there, so \texttt{allocate} has only
+    one atomic variable to change.
+  \item Both arenas conform to the trait \texttt{Allocator}, which
+    \texttt{arena.mojo} now begins with.  The test below is written once
+    for both.
+\end{itemize}
+
+The test: eight threads allocate blocks of 1 to 24~bytes, aligned to 1,
+2, 4 or 8~bytes, until the arena is full, and fill them with their own
+mark.  After \texttt{join()}, a block with a wrong mark overlaps a block of
+another thread.  Once with \texttt{SharedArena}, once with the arena for
+one thread:
+
+\mojofile{II-05/arena_test.mojo}
+
+\transcript{arena-test}
+
+The arena for one thread hands out several times more blocks than fit,
+and most of them overlap.  The shared arena hands out no byte twice.
+
+The lists of the workers are reserved before the threads start, so that
+the threads allocate nothing themselves; that is also what an HPC code
+would do.  With lists that grow inside the threads, ThreadSanitizer
+reports races on memory that one thread's list gave back and another
+thread's list got again.  With the reserved lists it finds nothing (for a
+smaller buffer).
+
+\section{One Shared Arena or One Arena per Thread?}
+
+In a real program the question comes afterwards: one arena shared by all
+threads, or one arena for each thread?  ``Lock-free'' sounds efficient,
+but compared with an arena per thread it is not.  Every
+\texttt{allocate} of every thread changes the same atomic variable, so its
+cache line moves from core to core, and under load many exchanges fail
+and are repeated.  An arena per thread needs no atomics at all, and its
+offset stays in the cache of its core.  The benchmark: 8 threads allocate
+1000000 blocks of 16~bytes each and write the first byte of every block.
+The arena of a thread lies on a cache line of its own; otherwise the
+offsets of two threads would share a line, and the line would move from
+core to core just the same (false sharing).
+
+\mojofile{II-05/arena_bench.mojo}
+
+\transcript{arena-bench}
+
+The shared arena is several hundred times slower: each thread needs
+about a microsecond per allocation instead of a few nanoseconds.
+
+The price of an arena per thread is the capacity.  The shared arena
+needs the high-water mark of the sum over all threads, the arenas per
+thread need the sum of the high-water marks of the threads, which may be
+larger: a thread may need much at one moment and another thread at
+another moment.  And a thread must find its arena, either because it is
+passed along, as here, or through thread-specific storage.  If the
+threads do similar work, as the threads of a BLAS do, the price is small.
+The memory pool of ulmBLAS makes the same choice, with a cache of blocks
+for each thread (Section~\ref{sec:need}).
 
 \section{A Lock-Free Pool of Blocks}
 
@@ -3325,6 +3410,11 @@ copied, and a \texttt{Thread} cannot.  So the loop runs over the indices.
   \item Add to the arena a function \texttt{mark()} that returns the
     current offset, and \texttt{release\_to(m)}, which goes back to it: a
     stack of allocations.
+  \item Replace the loop in \texttt{SharedArena.allocate} by one
+    \texttt{fetch\_add} of \texttt{size + alignment - 1}, and align
+    inside the range you get.  How much memory does it waste, and what happens to
+    the offset when the arena is full?  Why does a call that returns
+    \texttt{None} then no longer leave everything unchanged?
   \item Put the links of the pool into the free blocks, as a pool for one
     thread would.  The test still passes.  What does ThreadSanitizer say,
     and why is it right?
