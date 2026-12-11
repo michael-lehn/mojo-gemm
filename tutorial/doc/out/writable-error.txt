@@ -1,0 +1,5 @@
+$ mojo run writable_error.mojo 2>&1 | grep -E "error|note: (no|candidate)"
+writable_error.mojo:12:8: error: 'Owner' does not implement all requirements for 'WritableVector'
+writable_error.mojo:8:9: note: no '__setitem__' candidates have type 'def(self: Owner, i: Int, value: Float64) thin -> None'
+writable_error.mojo:26:9: note: candidate declared here with type 'def(mut self: Owner, i: Int, value: Float64) thin -> None'
+writable_error.mojo:4:7: note: trait 'WritableVector' declared here

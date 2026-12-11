@@ -1,0 +1,2 @@
+$ mojo run zeta2.mojo
+usage: zeta2.mojo N

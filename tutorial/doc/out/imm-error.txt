@@ -1,0 +1,4 @@
+$ mojo run imm_error.mojo
+imm_error.mojo:8:10: error: expression must be mutable in assignment
+        x[unsafe_offset=i * incX] = 0.0
+        ~^~~~~~~~~~~~~~~~~~~~~~~~

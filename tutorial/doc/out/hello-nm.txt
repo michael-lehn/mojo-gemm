@@ -1,0 +1,26 @@
+$ nm hello | cut -c1-110
+                 U _KGEN_CompilerRT_AlignedFree
+                 U _KGEN_CompilerRT_AsyncRT_GetCurrentCPUDevice
+                 U _KGEN_CompilerRT_AsyncRT_GetOrCreateCPUDevice
+                 U _KGEN_CompilerRT_AsyncRT_ReleaseCPUDevice
+                 U _KGEN_CompilerRT_DestroyGlobals
+                 U _KGEN_CompilerRT_GetOrCreateGlobal
+                 U _KGEN_CompilerRT_PrintStackTraceOnFault
+                 U _KGEN_CompilerRT_SetArgV
+0000000100000000 T __mh_execute_header
+                 U _dup
+                 U _fclose
+                 U _fdopen
+                 U _fflush
+0000000100000548 T _main
+                 U _memcpy
+0000000100000950 s _static_string_0d78baac08237ddb
+0000000100000920 s _static_string_a61c3395ab9379d9
+0000000100000940 s _static_string_bbe01a6a523daf15
+0000000100000930 s _static_string_e8597dc2a433cb0a
+000000010000076c t _std::builtin::_startup::__wrap_and_execute_main[def() thin -> None](::SIMD[DType.int32, 1]
+0000000100000770 t _std::builtin::_startup::__wrap_and_execute_main[def() thin -> None](::SIMD[DType.int32, 1]
+0000000100000608 t _std::format::_utils::_FlushingWriteBuffer::write_string[LITImmOrigin,::Origin[False, $4]](
+0000000100000774 t _std::io::io::_flush(::RawFileDescriptor)
+00000001000007a4 t _std::io::io::print[KGENParamList[::Writable & ::AnyType],*::Writable & ::AnyType,LITImmOri
+                 U _write

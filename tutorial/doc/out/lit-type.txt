@@ -1,0 +1,4 @@
+$ mojo run literal_type.mojo
+literal_type.mojo:5:21: error: cannot implicitly convert 'FloatLiteral[3.5]' value to 'Bool'
+    var b: Bool = 7 / 2
+                  ~~^~~

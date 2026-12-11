@@ -1,0 +1,3 @@
+$ mojo build time_resolution.mojo && ./time_resolution
+perf_counter_ns: smallest step 1000 ns
+uptime_ns:       smallest step 41 ns

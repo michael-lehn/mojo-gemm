@@ -1,0 +1,6 @@
+$ mojo run int_division.mojo
+literals: -3.5 -4 1
+Int:      -3 -4 1
+  (a / b) * b + a % b  = -5
+  (a // b) * b + a % b = -7
+Float64:  -3.5 -4.0 1.0

@@ -1,0 +1,13 @@
+$ mojo run argv_error.mojo
+argv_error.mojo:7:28: error: unexpected parameter
+    print("program:", argv[0])
+                           ^
+Imported from argv_error.mojo:3:
+Mojo/stdlib/std/sys/arg.mojo:22:1: note: function declared here
+def argv() -> Span[StringSpan[ImmStaticOrigin], ImmStaticOrigin]    # note - synthetic signature
+^
+argv_error.mojo:7:27: error: invalid call to 'print': could not infer type of parameter pack 'values' given value with unresolved type
+    print("program:", argv[0])
+    ~~~~~                 ^
+Imported from argv_error.mojo:3:
+Mojo/stdlib/std/io/io.mojo:359:1: note: function declared here

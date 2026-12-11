@@ -1,0 +1,13 @@
+$ mojo run copy_error.mojo
+copy_error.mojo:6:13: error: value of type 'List[Float64]' cannot be implicitly copied, it does not conform to 'ImplicitlyCopyable'
+    var y = x
+            ^
+copy_error.mojo:6:13: note: consider transferring the value with '^'
+    var y = x
+            ^
+             ^
+copy_error.mojo:6:13: note: you can copy it explicitly with '.copy()'
+    var y = x
+            ^
+             .copy()
+mojo: error: failed to parse the provided Mojo source module

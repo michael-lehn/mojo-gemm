@@ -1,0 +1,7 @@
+$ mojo run copy_error.mojo
+copy_error.mojo:8:13: error: value of type 'DenseVector' cannot be implicitly copied, it does not conform to 'ImplicitlyCopyable'
+    var y = x
+            ^
+copy_error.mojo:8:13: note: consider transferring the value with '^'
+    var y = x
+            ^

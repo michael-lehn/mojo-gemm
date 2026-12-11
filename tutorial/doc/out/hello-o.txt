@@ -1,0 +1,2 @@
+$ mojo build -o greet hello.mojo && ./greet
+Hello, Mojo!

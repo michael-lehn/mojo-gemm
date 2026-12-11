@@ -1,0 +1,7 @@
+$ mojo run tracked_alias.mojo
+tracked_alias.mojo:9:9: error: aliasing values passed mutably to 'x' argument and passed mutably to 'y' argument in 'axpy' call
+    axpy(2.0, v.dim(4), v.block(4))
+        ^     ~~~~~~~~  ~~~~~~~~~~
+tracked_alias.mojo:9:9: note: 'origin_of(x)' memory accessed through reference embedded in value of type 'View[origin_of(x)]'
+    axpy(2.0, v.dim(4), v.block(4))
+        ^

@@ -1,0 +1,30 @@
+$ mojo run ownership.mojo
+consume(a^)
+  init   a
+  consume a
+  deinit a
+consume(b), b is used later
+  init   b
+  copy   b -> b'
+  consume b'
+  deinit b'
+  b is still b
+  deinit b
+consume(c), last use of c
+  init   c
+  consume c
+  deinit c
+var e = d^
+  init   d
+  move   d
+d = Tracer("d2")
+  init   d2
+  d is d2 and e is d
+  deinit d
+  deinit d2
+var f = make()
+  init   t
+  move   t
+  f is t
+  deinit t
+end of main

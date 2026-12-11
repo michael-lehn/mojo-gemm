@@ -1,0 +1,2 @@
+$ mojo run lifetime.mojo
+p[] = 2.0   y[0] = 2.0

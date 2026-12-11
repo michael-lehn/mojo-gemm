@@ -9,6 +9,8 @@ build = "mojo build -O3 -I . bench.mojo -o bench"
 test = "mojo build -O3 -I . test.mojo -o test-gemm && ./test-gemm neon && ./test-gemm sme"
 build-potrf = "mojo build -O3 -I . -Xlinker -framework -Xlinker Accelerate bench_potrf.mojo -o bench-potrf"
 test-potrf = "mojo build -O3 -I . -Xlinker -framework -Xlinker Accelerate test_potrf.mojo -o test-potrf && ./test-potrf neon && ./test-potrf sme && VECLIB_MAXIMUM_THREADS=1 ./test-potrf accelerate && ./test-potrf pk && ./test-potrf pk3"
+test-bf16 = "mojo build -O3 bf16/test.mojo -o bf16/test-bf16 && ./bf16/test-bf16"
+build-bf16 = "mojo build -O3 bf16/bench.mojo -o bf16/bench-bf16"
 
 [dependencies]
 mojo = ">=1.2.0,<2"

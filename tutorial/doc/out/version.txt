@@ -1,0 +1,2 @@
+$ mojo --version
+Mojo 1.2.0 (2016d0cd)

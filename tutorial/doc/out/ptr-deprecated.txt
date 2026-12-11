@@ -1,0 +1,10 @@
+$ mojo run deprecated.mojo
+deprecated.mojo:7:12: warning: positional `__getitem__` is deprecated, use `unsafe_offset=` instead
+    print(p[2], (p + 3)[])
+          ~^~~
+<unknown>:0: note: '__getitem__' declared here
+deprecated.mojo:7:20: warning: '__add__' is deprecated, use 'unsafe_offset' instead
+    print(p[2], (p + 3)[])
+                 ~~^~~
+<unknown>:0: note: '__add__' declared here
+3.0 4.0

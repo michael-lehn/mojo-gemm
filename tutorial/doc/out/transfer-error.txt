@@ -1,0 +1,4 @@
+$ mojo run transfer_error.mojo
+transfer_error.mojo:7:13: error: value of type 'List[Float64]' cannot be implicitly copied, it does not conform to 'ImplicitlyCopyable'
+    consume(x)  # last use of x, but a List is not implicitly copyable
+            ^

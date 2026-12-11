@@ -1,0 +1,4 @@
+$ mojo run one_module.mojo
+an Int: 42
+a Float64: 4.2
+a String: forty-two

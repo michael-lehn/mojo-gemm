@@ -1,0 +1,4 @@
+$ mojo run mut_error.mojo
+mut_error.mojo:6:10: error: expression must be mutable for in-place operator destination
+        x[i] *= alpha
+        ~^~~

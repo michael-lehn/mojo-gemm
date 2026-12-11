@@ -1,0 +1,18 @@
+$ mojo build --emit asm zeta2_noinline.mojo -o zeta2.s && awk '/^"_zeta2_noinline::zeta2/,/ret$/' zeta2.s | grep -v -E '^[[:space:]]*\.'
+"_zeta2_noinline::zeta2(::SIMD[DType.int, 1])":
+	add	x8, x0, #1
+	movi.2d	v0, #0000000000000000
+	cmp	x8, #2
+	b.lt	LBB0_3
+	mov	w8, #1
+	fmov	d1, #1.00000000
+LBB0_2:
+	ucvtf	d2, x8
+	add	x8, x8, #1
+	fmul	d2, d2, d2
+	fdiv	d2, d1, d2
+	fadd	d0, d0, d2
+	subs	x0, x0, #1
+	b.ne	LBB0_2
+LBB0_3:
+	ret

@@ -1,0 +1,3 @@
+$ mojo run trait_error.mojo 2>&1 | grep error:
+trait_error.mojo:24:22: error: invalid call to 'print_vector': value passed to 'x' cannot be converted from 'Twos' to 'V', argument type 'Twos' does not conform to trait 'Vector'
+mojo: error: failed to parse the provided Mojo source module

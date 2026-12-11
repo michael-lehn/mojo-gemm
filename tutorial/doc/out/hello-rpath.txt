@@ -1,0 +1,4 @@
+$ otool -l hello | grep -A2 LC_RPATH
+          cmd LC_RPATH
+      cmdsize 80
+         path <project>/.pixi/envs/default/lib (offset 12)

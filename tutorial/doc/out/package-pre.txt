@@ -1,0 +1,2 @@
+$ mkdir -p prebuilt && mojo precompile mylib -o prebuilt/mylib.mojoc && mojo build -I prebuilt app/main.mojo && ./main
+axpy1(2, 3, 1) = 7.0

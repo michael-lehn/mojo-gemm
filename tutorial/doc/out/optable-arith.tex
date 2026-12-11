@@ -1,0 +1,11 @@
+\begin{tabular}{llllll}
+\toprule
+left $\backslash$ right & \origtexttt{IntLiteral} & \origtexttt{FloatLiteral} & \origtexttt{Int} & \origtexttt{Float64} & \origtexttt{Float32} \\
+\midrule
+\origtexttt{IntLiteral} & \origtexttt{IntLiteral} & \origtexttt{FloatLiteral} & \origtexttt{Int} & \origtexttt{Float64} & \origtexttt{Float32} \\
+\origtexttt{FloatLiteral} & \origtexttt{FloatLiteral} & \origtexttt{FloatLiteral} & \emph{no}$^1$ & \origtexttt{Float64} & \origtexttt{Float32} \\
+\origtexttt{Int} & \origtexttt{Int} & \emph{no}$^1$ & \origtexttt{Int} & \emph{no}$^2$ & \emph{no}$^2$ \\
+\origtexttt{Float64} & \origtexttt{Float64} & \origtexttt{Float64} & \emph{no}$^2$ & \origtexttt{Float64} & \emph{no}$^2$ \\
+\origtexttt{Float32} & \origtexttt{Float32} & \origtexttt{Float32} & \emph{no}$^2$ & \emph{no}$^2$ & \origtexttt{Float32} \\
+\bottomrule
+\end{tabular}

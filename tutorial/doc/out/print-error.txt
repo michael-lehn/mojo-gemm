@@ -1,0 +1,3 @@
+$ mojo run print_error.mojo 2>&1 | grep error:
+print_error.mojo:5:22: error: invalid call to 'print': unexpected argument
+mojo: error: failed to parse the provided Mojo source module

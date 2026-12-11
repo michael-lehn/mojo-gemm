@@ -1,0 +1,3 @@
+$ mojo run lifetime_tracked.mojo
+p[] = 1.0   y[0] = 2.0
+p[] = 2.196730769e-314

@@ -1,0 +1,22 @@
+\begin{tabular}{lllp{4.6cm}}
+\toprule
+expression & with \texttt{+} & result & message \\
+\midrule
+\origtexttt{IntLiteral / IntLiteral} & \origtexttt{IntLiteral} & \origtexttt{FloatLiteral} & \footnotesize  \\
+\origtexttt{IntLiteral // FloatLiteral} & \origtexttt{FloatLiteral} & \emph{no}$^1$ & \footnotesize the SIMD type must be floating point \\
+\origtexttt{IntLiteral \% FloatLiteral} & \origtexttt{FloatLiteral} & \emph{no}$^1$ & \footnotesize the SIMD type must be floating point \\
+\origtexttt{IntLiteral ** FloatLiteral} & \origtexttt{FloatLiteral} & \emph{no}$^1$ & \footnotesize a float literal exponent requires a floating point SIMD type \\
+\origtexttt{IntLiteral ** Float64} & \origtexttt{Float64} & \emph{no}$^1$ & \footnotesize unsupported type combination \\
+\origtexttt{IntLiteral ** Float32} & \origtexttt{Float32} & \emph{no}$^1$ & \footnotesize unsupported type combination \\
+\origtexttt{FloatLiteral ** IntLiteral} & \origtexttt{FloatLiteral} & \origtexttt{Float64} & \footnotesize  \\
+\origtexttt{FloatLiteral ** FloatLiteral} & \origtexttt{FloatLiteral} & \origtexttt{Float64} & \footnotesize  \\
+\origtexttt{FloatLiteral ** Int} & \emph{no}$^1$ & \origtexttt{Float64} & \footnotesize  \\
+\origtexttt{FloatLiteral ** Float32} & \origtexttt{Float32} & \emph{no}$^1$ & \footnotesize unsupported type combination \\
+\origtexttt{Int ** Float64} & \emph{no}$^2$ & \emph{no}$^1$ & \footnotesize unsupported type combination \\
+\origtexttt{Int ** Float32} & \emph{no}$^2$ & \emph{no}$^1$ & \footnotesize unsupported type combination \\
+\origtexttt{Float64 ** Int} & \emph{no}$^2$ & \origtexttt{Float64} & \footnotesize  \\
+\origtexttt{Float64 ** Float32} & \emph{no}$^2$ & \emph{no}$^1$ & \footnotesize unsupported type combination \\
+\origtexttt{Float32 ** Int} & \emph{no}$^2$ & \origtexttt{Float32} & \footnotesize  \\
+\origtexttt{Float32 ** Float64} & \emph{no}$^2$ & \emph{no}$^1$ & \footnotesize unsupported type combination \\
+\bottomrule
+\end{tabular}

@@ -1,0 +1,3 @@
+$ mojo run -D ASSERT=all assert_modes.mojo
+At: assert_modes.mojo:3:14: Assert Error: assert: n must be 4
+mojo: error: execution crashed

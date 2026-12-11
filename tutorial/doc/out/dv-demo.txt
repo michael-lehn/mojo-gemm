@@ -1,0 +1,7 @@
+$ mojo run densevector_demo.mojo
+x =  1.0 2.0 3.0 4.0 5.0
+block(1).dim(3):  2.0 3.0 4.0
+x =  1.0 2.0 3.0 1.0 2.0
+x =  1.0 2.0 3.0 0.0 2.0
+y =  1.0 2.0 0.33333334
+size of a view: 24 bytes

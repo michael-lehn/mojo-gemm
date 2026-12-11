@@ -1,0 +1,18 @@
+$ mojo run tracer.mojo
+var a = Tracer("a")
+  init   a
+var b = Tracer("b")
+  init   b
+show(a)
+  show   a
+  deinit a
+var c = b.copy()
+  copy   b -> b'
+show(c)
+  show   b'
+  deinit b'
+var d = b^
+show(d)
+  show   b
+  deinit b
+end of main

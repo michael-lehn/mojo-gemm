@@ -1,0 +1,5 @@
+$ mojo run fn_error.mojo
+fn_error.mojo:4:1: error: 'fn' has been removed; use 'def' instead
+fn cube(x: Float64) -> Float64:
+^~
+def

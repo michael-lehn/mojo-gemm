@@ -1,0 +1,2 @@
+$ mojo build -D ASSERT=none bounds.mojo && ./bounds
+x[ 3 ] = 0.0

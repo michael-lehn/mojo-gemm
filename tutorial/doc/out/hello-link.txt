@@ -1,0 +1,2 @@
+$ clang hello.o -o hello_c -L$CONDA_PREFIX/lib -lKGENCompilerRTShared -Wl,-rpath,$CONDA_PREFIX/lib && ./hello_c
+Hello, Mojo!

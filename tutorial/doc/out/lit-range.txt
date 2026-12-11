@@ -1,0 +1,2 @@
+$ mojo run literal_range.mojo
+78 255 0 inf 0.0

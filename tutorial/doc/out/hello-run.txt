@@ -1,0 +1,2 @@
+$ mojo run hello.mojo
+Hello, Mojo!

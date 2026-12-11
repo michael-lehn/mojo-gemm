@@ -1,0 +1,6 @@
+$ mojo build --emit llvm axpy1.mojo -o axpy1.ll && grep -A4 '^define' axpy1.ll
+define dso_local double @axpy1(double noundef %0, double noundef %1, double noundef %2) #0 {
+  %4 = fmul contract double %0, %1
+  %5 = fadd contract double %4, %2
+  ret double %5
+}

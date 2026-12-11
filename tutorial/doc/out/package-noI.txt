@@ -1,0 +1,3 @@
+$ mojo build app/main.mojo
+main.mojo:1:6: error: unable to locate module 'mylib'
+from mylib.scalar import axpy1

@@ -1,0 +1,148 @@
+#!/bin/sh
+# Runs the examples of the tutorial and writes the console transcripts that
+# the document includes (doc/out/*.txt): "$ command", then its output.
+# Paths of .mojo files are shortened to file names, the project directory is
+# shown as <project>, stack traces are dropped.
+#
+#   cd tutorial && pixi run sh doc/run-examples.sh
+
+set -u
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+OUT=$ROOT/doc/out
+# the directory of pixi.toml
+PROJ=${PIXI_PROJECT_ROOT:-$ROOT}
+rm -rf "$OUT"
+mkdir -p "$OUT"
+
+# tables of the result types of the arithmetic operators (Chapter 2)
+python3 "$ROOT/doc/op-tables.py" || exit 1
+
+# run NAME DIR MAXLINES COMMAND...: transcript of COMMAND, run in code/DIR
+run() {
+    name=$1 dir=$2 max=$3
+    shift 3
+    (
+        cd "$ROOT/code/$dir" || exit 1
+        echo "\$ $*"
+        sh -c "$*" 2>&1 |
+            sed -E -e 's%(^|[ (])/[^ :]*/([^/ :]+\.mojo)%\1\2%g' -e "s|$ROOT|<project>|g" -e "s|$PROJ|<project>|g" |
+            grep -v '^ *#[0-9]* 0x' |
+            grep -v 'stack trace was not collected' |
+            head -n "$max"
+    ) > "$OUT/$name.txt"
+}
+
+# session 1: the toolchain
+S=session01
+run version        $S 10  mojo --version
+run commands       $S 20  "mojo --help | sed -n '/^COMMANDS/,/^OPTIONS/p' | sed '\$d'"
+run hello-run      $S 10  mojo run hello.mojo
+run hello-short    $S 10  mojo hello.mojo
+run hello-build    $S 10  "mojo build hello.mojo && ./hello"
+run hello-o        $S 10  "mojo build -o greet hello.mojo && ./greet"
+run hello-file     $S 10  "file hello && otool -L hello"
+run hello-rpath    $S 10  "otool -l hello | grep -A2 LC_RPATH"
+run hello-target   $S 10  mojo build --print-effective-target hello.mojo
+run hello-nm       $S 30  "nm hello | cut -c1-110"
+run hello-ld       $S 10  "mojo build -Xlinker -t hello.mojo | grep -v -e libclang_rt -e /usr/lib/system/"
+run hello-object   $S 10  "mojo build --emit object hello.mojo -o hello.o && file hello.o"
+run hello-link     $S 10  "clang hello.o -o hello_c -L\$CONDA_PREFIX/lib -lKGENCompilerRTShared -Wl,-rpath,\$CONDA_PREFIX/lib && ./hello_c"
+run modules        $S/modules 10 "mojo build main.mojo && ./main"
+run module-object  $S/modules 10 "mojo build --emit object scalar.mojo -o scalar.o && nm scalar.o"
+run module-nomain  $S/modules 10 mojo build scalar.mojo
+run package-noI    $S/package 2  mojo build app/main.mojo
+run package-I      $S/package 10 "mojo build -I . app/main.mojo && ./main"
+run package-pre    $S/package 10 "mkdir -p prebuilt && mojo precompile mylib -o prebuilt/mylib.mojoc && mojo build -I prebuilt app/main.mojo && ./main"
+run axpy1-asm      $S 20  "mojo build --emit asm axpy1.mojo -o axpy1.s && grep -v -E '^[[:space:]]*\\.|^\$|^;' axpy1.s"
+run axpy1-asm-off  $S 20  "mojo build --fp-mode contract=off --emit asm axpy1.mojo -o axpy1.s && grep -v -E '^[[:space:]]*\\.|^\$|^;' axpy1.s"
+run axpy1-llvm     $S 10  "mojo build --emit llvm axpy1.mojo -o axpy1.ll && grep -A4 '^define' axpy1.ll"
+run axpy1-c        $S 20  "mojo build --emit object axpy1.mojo -o axpy1.o && nm axpy1.o && clang use_axpy1.c axpy1.o -o use_axpy1 && ./use_axpy1 && otool -L use_axpy1"
+run axpy1-dylib    $S 20  "mojo build --emit shared-lib axpy1.mojo -o libaxpy1.dylib && clang use_axpy1.c -L. -laxpy1 -Wl,-rpath,@executable_path -o use_dylib && ./use_dylib"
+( cd "$ROOT/code/$S" && rm -rf hello greet hello.o hello_c axpy1.s axpy1.ll \
+    axpy1.o use_axpy1 libaxpy1.dylib use_dylib modules/main modules/scalar.o \
+    package/main package/prebuilt )
+
+# session 2: first programs
+S=session02
+run fn-error    $S 4   mojo run fn_error.mojo
+run eps         $S 10  mojo run eps.mojo
+run zeta2-usage $S 10  mojo run zeta2.mojo
+run zeta2-small $S 20  "mojo run zeta2.mojo 1000 && mojo run zeta2.mojo 1000000"
+run zeta2-abc   $S 10  mojo run zeta2.mojo abc
+run conv-error  $S 3   mojo build conversion_error.mojo
+run zeta2-large $S 20  "mojo build zeta2.mojo && ./zeta2 100000000 && ./zeta2 1000000000"
+run zeta2-asm   $S 30  "mojo build --emit asm zeta2_noinline.mojo -o zeta2.s && awk '/^\"_zeta2_noinline::zeta2/,/ret\$/' zeta2.s | grep -v -E '^[[:space:]]*\\.'"
+run zeta2-back  $S 20  "mojo build zeta2_backward.mojo && ./zeta2_backward 100000000 && ./zeta2_backward 1000000000"
+run pow         $S 10  mojo run pow_accuracy.mojo
+run argv-error  $S 12  mojo run argv_error.mojo
+run time-res    $S 10  "mojo build time_resolution.mojo && ./time_resolution"
+run time-error  $S 8   mojo run time_error.mojo
+run literals    $S 20  mojo run literals.mojo
+run lit-type    $S 3   mojo run literal_type.mojo
+run int-div     $S 10  mojo run int_division.mojo
+run lit-range   $S 10  mojo run literal_range.mojo
+run strings     $S 20  mojo run strings.mojo
+run format-err  $S 12  mojo run format_error.mojo
+( cd "$ROOT/code/$S" && rm -f zeta2 zeta2.s zeta2_backward time_resolution )
+
+# session 3: functions, argument conventions and lists
+S=session03
+run vectors      $S 20  mojo run vectors.mojo
+run conventions  $S 20  mojo run conventions.mojo
+run mut-error    $S 3   mojo run mut_error.mojo
+run read-error   $S 4   mojo run read_error.mojo
+run copy-error   $S 12  mojo run copy_error.mojo
+run return-error $S 3   mojo run return_error.mojo
+run moved-error  $S 3   mojo run moved_error.mojo
+run raises-error $S 9   mojo run raises_error.mojo
+run bounds-run   $S 2   mojo run bounds.mojo
+run bounds-none  $S 10  "mojo build -D ASSERT=none bounds.mojo && ./bounds"
+run dot-bench    $S 20  "mojo build dot_bench.mojo && ./dot_bench && mojo build -D ASSERT=none dot_bench.mojo && ./dot_bench"
+( cd "$ROOT/code/$S" && rm -f bounds dot_bench )
+
+# session 4: pointers and strides
+S=session04
+run ptr-basics       $S 10  mojo run pointers.mojo
+run ptr-deprecated   $S 10  mojo run deprecated.mojo
+run imm-error        $S 3   mojo run imm_error.mojo
+run strided          $S 12  mojo run strided.mojo
+run matrix           $S 30  mojo run matrix.mojo
+run lifetime-tracked $S 5   mojo run lifetime_tracked.mojo
+run lifetime         $S 5   mojo run lifetime.mojo
+run dangling         $S 5   mojo run dangling.mojo
+run alloc            $S 5   mojo run alloc.mojo
+run alloc-error      $S 3   mojo run alloc_error.mojo
+
+# session 5: structs
+S=session05
+run vector-demo     $S 10  mojo run vector_demo.mojo
+run init-error      $S 3   mojo run init_error.mojo
+run gecopy-error    $S 6   mojo run copy_error.mojo
+run tracer          $S 30  mojo run tracer.mojo
+run ownership       $S 40  mojo run ownership.mojo
+run transfer-error  $S 3   mojo run transfer_error.mojo
+run view-demo       $S 10  mojo run view_demo.mojo
+run vector-explicit $S 3   mojo run vector_explicit.mojo
+run const-hole      $S 5   mojo run const_hole.mojo
+run const-demo      $S 6   mojo run const_demo.mojo
+run const-error     $S 12  mojo run const_error.mojo
+run tracked-demo    $S 5   mojo run tracked_demo.mojo
+run tracked-alias   $S 6   mojo run tracked_alias.mojo
+
+# session 6: compile-time parameters
+S=session06
+run zeta2-param     $S 5   mojo run zeta2.mojo
+run vector-param    $S 5   mojo run vector_demo.mojo
+run self-error      $S 4   mojo run self_error.mojo
+run dv-demo         $S 10  mojo run densevector_demo.mojo
+run guard-errors    $S 24  "mojo run guard_errors.mojo 2>&1 | grep -E \"error:|expected '\""
+run writable-error  $S 4   "mojo run writable_error.mojo 2>&1 | grep -E \"error|note: (no|candidate)\""
+run trait-demo      $S 5   mojo run trait_demo.mojo
+run trait-error     $S 2   "mojo run trait_error.mojo 2>&1 | grep error:"
+run blas-demo       $S 5   mojo run blas_demo.mojo
+run assert-default  $S 3   mojo run assert_modes.mojo
+run assert-all      $S 2   mojo run -D ASSERT=all assert_modes.mojo
+run overload-one   $S/overload 5 mojo run one_module.mojo
+run overload-two   $S/overload 1 "mojo run two_modules.mojo 2>&1 | grep error:"
+run overload-qual  $S/overload 5 mojo run qualified.mojo
+run print-error    $S/overload 2 "mojo run print_error.mojo 2>&1 | grep error:"

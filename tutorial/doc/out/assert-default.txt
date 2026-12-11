@@ -1,0 +1,4 @@
+$ mojo run assert_modes.mojo
+assert: not checked
+At: assert_modes.mojo:5:37: Assert Error: safe: n must be 4
+mojo: error: execution crashed

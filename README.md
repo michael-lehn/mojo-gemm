@@ -1,21 +1,56 @@
 # mojo-gemm: linear algebra kernels and linear algebra mapping in Mojo
 
-I started this to evaluate [Mojo](https://mojolang.org): would it be
-possible to port [ulmBLAS](https://github.com/michael-lehn/ulmBLAS), my
-BLAS (Basic Linear Algebra Subprograms) and LAPACK (Linear Algebra
-PACKage) implementation in C++, to Mojo?  After a day it turned into a bit
-more.
+This project provides a strange way to learn [Mojo](https://mojolang.org),
+from a very specific perspective: the
+[tutorial](tutorial/doc/mojo-gemm-tutorial.pdf) starts with a hello world
+program and develops, step by step, the GEMM implementation of this
+repository.  So step by step you learn Mojo *and* how to implement an
+efficient GEMM.  The tutorial is work in progress.  The chapters written so
+far cover the toolchain, first programs, functions and lists, pointers and
+strides, and structs.
+
+## The background story
+
+This project serves several purposes.
+
+The first one is very selfish: I want to learn Mojo.
+I learn a new language best with a concrete, hands-on project, and here the
+project is the GEMM of my BLAS implementation
+[ulmBLAS](https://github.com/michael-lehn/ulmBLAS), with micro kernels for
+NEON and SME2 on Apple Silicon.
+
+The second one: I learn even better (yes, I am topping *best* with *better*)
+by trying to teach what I want to learn myself.  So the tutorial is
+written for the students who took, or are currently taking, my lecture [High
+Performance Computing
+I](https://www.mathematik.uni-ulm.de/numerik/hpc/ws26/index.html) at Ulm
+University.  In the lecture we use C and C++: vectors and matrices with
+strides, BLAS functions, a cache-optimized GEMM with packing and micro
+kernels, threads, OpenMP, MPI and CUDA.  From session 15 on, the students use
+the lecture library [hpc1-lib](https://github.com/michael-lehn/hpc1-lib) for
+vectors and matrices.  The tutorial is written for exactly this audience.
+There is not one right way to learn Mojo, and the official
+documentation explains it from the point of view of Python.  The tutorial
+takes the point of view of C++, BLAS and HPC: every feature is compared with
+C and C++, vectors and matrices follow the conventions of BLAS, and we look
+at the assembly code whenever performance matters.  Step by step, from
+installing Mojo to the SME2 micro kernels, it builds the code of this
+repository.
+
+The third one is an evaluation: would it be possible to port ulmBLAS, my
+BLAS and LAPACK implementation in C++, to Mojo?  After a day it turned into
+a bit more.
 
 In short (Apple M5, double precision; single precision gives the same
 picture):
 
-- [GEMM (general matrix-matrix multiply)](#1-experiments-with-porting-gemm)
+- [GEMM](#1-experiments-with-porting-gemm)
   in Mojo is within a few percent of my C++ implementation ulmBLAS for
   large matrices.  Small matrices still need work.
 - [A Cholesky
   factorization](#2-if-we-had-a-competitive-blas-could-we-provide-a-competitive-lapack)
   on top of it is faster than Apple Accelerate from n = 150 on (with a
-  second core for the work around the SME (Scalable Matrix Extension) unit,
+  second core for the work around the SME unit,
   which Accelerate does not use).  In place, for any storage order.  The one in numax is currently 10
   to 47 times slower (float and double), so this could go there.
 - [Linear algebra mapping](#3-the-real-thing-to-solve-linear-algebra-mapping):
@@ -26,10 +61,9 @@ picture):
 
 The details are in four parts:
 
-1. [Experiments with porting GEMM (general matrix-matrix
-   multiply)](#1-experiments-with-porting-gemm)\
-   DGEMM (double precision GEMM) and SGEMM (single precision GEMM) with NEON
-   and SME2 (Scalable Matrix Extension 2) micro kernels.
+1. [Experiments with porting GEMM](#1-experiments-with-porting-gemm)\
+   DGEMM and SGEMM with NEON
+   and SME2 micro kernels.
 2. [If we had a competitive BLAS, could we provide a competitive
    LAPACK?](#2-if-we-had-a-competitive-blas-could-we-provide-a-competitive-lapack)\
    The Cholesky factorization in double and single precision, on our BLAS
@@ -38,9 +72,8 @@ The details are in four parts:
    mapping](#3-the-real-thing-to-solve-linear-algebra-mapping)\
    This is why I got interested in MLIR (Multi-Level Intermediate
    Representation) and Mojo in the first place.
-4. [Thoughts: what Mojo would need to enter the HPC (high performance
-   computing) game](#4-thoughts-what-mojo-would-need-to-enter-the-hpc-game)\
-   An infrastructure like BLIS (BLAS-like Library Instantiation Software),
+4. [Thoughts: what Mojo would need to enter the HPC game](#4-thoughts-what-mojo-would-need-to-enter-the-hpc-game)\
+   An infrastructure like BLIS,
    and a community around it.
 
 ## The linear algebra mapping problem in a nutshell
@@ -56,7 +89,7 @@ for l in range(steps):
 ```
 
 And this is what an expert writes, and what a compiler should generate:
-the LU (lower-upper) factorization once, outside the loop, then
+the LU factorization once, outside the loop, then
 everything in place, with BLAS and LAPACK calls:
 
 ```mojo
@@ -89,15 +122,15 @@ The idea is simple and explained in my GEMM tutorial
 
 - exploit the cache hierarchy: packing of blocks of A and B, and a macro
   kernel that runs over the packed blocks;
-- do the multiplication with the SIMD (single instruction, multiple data)
-  features of the CPU (central processing unit): a micro kernel that keeps
+- do the multiplication with the SIMD
+  features of the CPU: a micro kernel that keeps
   a small tile of C in registers.
 
 The micro kernels are basically those of ulmBLAS:
 [NEON](https://github.com/michael-lehn/ulmBLAS/blob/master/ulmblas/level3/ukernel/neon/ugemm.tcc)
 (an 8 x 6 tile for double, 8 x 12 for float, here written in plain Mojo SIMD
 code) and
-[SME2 (Scalable Matrix Extension 2)](https://github.com/michael-lehn/ulmBLAS/blob/master/ulmblas/level3/ukernel/sme/ugemm.tcc)
+[SME2](https://github.com/michael-lehn/ulmBLAS/blob/master/ulmblas/level3/ukernel/sme/ugemm.tcc)
 (a 32 x 16 tile for double, 32 x 32 for float, here ported to inline
 assembly).  For float, full panels that have to be transposed while packing
 go through the ZA array (the matrix register of the SME unit): rows in,
@@ -112,9 +145,7 @@ driver computes C^T = B^T A^T instead.
 
 Why GEMM is important:
 
-- The performance of all BLAS level 3 functions (SYMM (symmetric
-  matrix-matrix multiply), TRMM (triangular matrix-matrix multiply), TRSM
-  (triangular solve with multiple right-hand sides), ...) depends on the platform specific micro kernel.
+- The performance of all BLAS level 3 functions (SYMM, TRMM, TRSM, ...) depends on the platform specific micro kernel.
 - The performance of LAPACK depends on the efficiency of the BLAS.
 
 ### Benchmarks with 64 bit floats (double precision)
@@ -914,10 +945,8 @@ With NEON, Mojo is on par with ulmBLAS also for small matrices.
 ## 2. If we had a competitive BLAS, could we provide a competitive LAPACK?
 
 Short answer: yes.  [`potrf.mojo`](potrf.mojo) started as a simplified port
-of ulmBLAS's task-parallel potrf.  DPOTRF (double precision positive
-definite triangular factorization) computes A = L L^T or A = U^T U, in
-place.  SPOTRF (single precision positive definite triangular
-factorization) does the same for float, with the same code.  As everything here it works with `incRow` and `incCol`: column
+of ulmBLAS's task-parallel potrf.  DPOTRF computes A = L L^T or A = U^T U, in
+place.  SPOTRF does the same for float, with the same code.  As everything here it works with `incRow` and `incCol`: column
 major, row major and general strides, lower and upper.
 
 > **Edit (2026-11-14):** In the meantime I ported more of the experimental
@@ -926,8 +955,7 @@ major, row major and general strides, lower and upper.
 > the LAPACK layer? At Ulm University I am preparing the HPC course, which
 > starts in about five weeks.  The students do exercises on multithreading,
 > and it is a tradition that I show them something beyond: how things are
-> done in a PLASMA (Parallel Linear Algebra Software for Multicore
-> Architectures) style, except for copying matrices.  ulmBLAS never copied
+> done in a PLASMA style, except for copying matrices.  ulmBLAS never copied
 > matrices, only blocks of fixed size, which could be allocated at
 > initialization time.  I believe in rule 3 of the [Power of
 > Ten](https://en.wikipedia.org/wiki/The_Power_of_10:_Rules_for_Developing_Safety-Critical_Code)
@@ -942,7 +970,7 @@ major, row major and general strides, lower and upper.
 Two BLAS backends, chosen at compile time:
 
 - the Mojo BLAS of this repository: GEMM with the SME2 micro kernel, TRSM
-  and SYRK (symmetric rank-k update) on top of it, level 1 and 2 in
+  and SYRK on top of it, level 1 and 2 in
   [`level12.mojo`](level12.mojo);
 - Apple Accelerate, but only its BLAS (`dgemm`, `dtrsm`, `dsyrk`, `ddot`,
   `dgemv`, `dscal`, and the `s` versions for float).  Everything above BLAS
@@ -950,8 +978,7 @@ Two BLAS backends, chosen at compile time:
 
 Three algorithms:
 
-- Tiles and tasks, as in PLASMA (Parallel Linear Algebra Software for
-  Multicore Architectures).  POTRF (Cholesky factorization of a diagonal
+- Tiles and tasks, as in PLASMA.  POTRF (Cholesky factorization of a diagonal
   tile), TRSM, SYRK and GEMM on nb x nb tiles, a task runs as soon as its
   tiles are final.  The diagonal tiles are factored recursively like LAPACK's
   `dpotrf2`, with `dpotf2` on BLAS level 1 and 2 at the leaves.
@@ -983,10 +1010,9 @@ Three algorithms:
   with a persistent worker thread.
 
   For large n the packed lower triangle (n^2/2 elements) no longer fits
-  into the 16 MB (megabyte) L2 (level 2) cache shared by the performance cores: for double from
+  into the 16 MB L2 cache shared by the performance cores: for double from
   about n = 2000 on, for float from about n = 2800.  Left-looking, every
-  step of 32 columns then reads all of L from DRAM (dynamic random-access
-  memory), and the performance dropped by about 20% (double) and 30%
+  step of 32 columns then reads all of L from DRAM, and the performance dropped by about 20% (double) and 30%
   (float) above n = 2500.  Two changes fixed this.  The update kernel
   prefetches the panel it reads next into L2.  And with a parameter w the
   update is done for w block columns in one pass, so L is read only once
@@ -995,8 +1021,7 @@ Three algorithms:
   w = 1 almost everywhere, w = 2 for some sizes above n = 3000.
 
 Which algorithm, how many threads and which tile size is chosen by
-[`potrf_select.mojo`](potrf_select.mojo).  As in ATLAS (Automatically
-Tuned Linear Algebra Software) it is generated by a tuning step on the
+[`potrf_select.mojo`](potrf_select.mojo).  As in ATLAS it is generated by a tuning step on the
 machine ([`tune-potrf.sh`](tune-potrf.sh)).  On the M5, for double and
 float, it chooses pack once with lookahead for all n from 100 on, and pack
 once for smaller n ([`tune-potrf/summary.md`](tune-potrf/summary.md)).
@@ -1189,7 +1214,7 @@ mapping has to decide:
 - which factorization and which kernels (Cholesky instead of an inverse,
   the order of a matrix chain, one triangle of a symmetric matrix);
 - on what hardware each operation runs, depending on the problem size:
-  CPU, GPU (graphics processing unit), whatever-PU (processing unit);
+  CPU, GPU, whatever-PU (processing unit);
 - the parallelization.  b is in general not a vector but a matrix with K
   columns.  The compiler can generate code that computes the columns in
   parallel, on shared or distributed memory, with load balancing;
@@ -1208,7 +1233,7 @@ n and the machine.
 [ulm.lam](https://github.com/michael-lehn/ulm-lam) (Ulm Linear Algebra
 Mapping) is my compiler for this, built on MLIR.  You write linear algebra
 in Python or Julia the way it is written in a paper and declare what you
-know about the matrices (SPD (symmetric positive definite), full rank,
+know about the matrices (SPD, full rank,
 triangular, ...).  ulm.lam derives the BLAS and LAPACK calls an expert
 would write: factorizations instead of inverses, each computed once,
 symmetry exploited, the order of products chosen at run time when it
@@ -1251,7 +1276,7 @@ developing such an infrastructure.  But it still needs experts:
   Engineering and Science) 2026 retreat](https://www.cs.utexas.edu/~flame/FAMLIES/Retreat2026/program-at-a-glance.html)
   Stepan Nassyr presented [ukrgen](https://github.com/linedot/ukrgen),
   the state of the art for this.  It derives micro kernels from the
-  operations a matrix ISA (instruction set architecture) offers, such as
+  operations a matrix ISA offers, such as
   the outer products of SME, generates the candidates and measures them.
   He also points out the large per-call cost of such kernels.  That is
   exactly what limits the small sizes in section 1.
@@ -1309,6 +1334,17 @@ What I missed in this experiment (Mojo 1.2):
   [`plot_potrf.py`](plot_potrf.py), [`results-potrf/`](results-potrf),
   [`results-potrf-float/`](results-potrf-float): the potrf benchmarks, [`bench_numax_cholesky.mojo`](bench_numax_cholesky.mojo):
   numax.
+- [`tutorial/`](tutorial): the tutorial,
+  [`tutorial/doc/mojo-gemm-tutorial.pdf`](tutorial/doc/mojo-gemm-tutorial.pdf),
+  with its LaTeX source and the programs of each session in
+  [`tutorial/code/`](tutorial/code).  It has its own
+  [`pixi.toml`](tutorial/pixi.toml), the one the tutorial asks you to
+  create.  `cd tutorial && pixi run sh doc/run-examples.sh` runs all
+  programs and writes the console outputs that the document includes;
+- [`bf16/`](bf16): GEMM for bfloat16 with an SME2 micro kernel
+  ([`gemm_bf16.mojo`](bf16/gemm_bf16.mojo)), a first program, tests and
+  benchmark; [`doc/bf16-gemm/bf16-gemm.pdf`](doc/bf16-gemm/bf16-gemm.pdf)
+  explains Mojo, the algorithm, every function and every instruction.
 
 ```sh
 pixi run test
@@ -1324,6 +1360,9 @@ pixi run build-potrf
 ./bench-potrf sme --float --threads=auto       # SPOTRF
 sh tune-potrf.sh                               # tuning step (half an hour)
 sh tune-potrf.sh --float                       # the same for float
+pixi run test-bf16                             # GEMM for bfloat16
+pixi run build-bf16
+./bf16/bench-bf16 500 1000                     # against MAX matmul
 ```
 
 `./bench PATH` measures `cblas_dgemm` of the shared library `PATH` with

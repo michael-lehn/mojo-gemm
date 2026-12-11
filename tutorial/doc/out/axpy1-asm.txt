@@ -1,0 +1,4 @@
+$ mojo build --emit asm axpy1.mojo -o axpy1.s && grep -v -E '^[[:space:]]*\.|^$|^;' axpy1.s
+_axpy1:
+	fmadd	d0, d0, d1, d2
+	ret

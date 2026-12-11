@@ -1,0 +1,4 @@
+$ mojo run alloc_error.mojo
+alloc_error.mojo:10:10: error: 'a' abandoned without being explicitly destroyed: An `Allocation` owns heap storage and must be consumed before it goes out of scope. Deallocate it with `dealloc(allocation^)`, or call `unsafe_leak()` to take ownership of the underlying pointer.
+    print(p[])
+         ^

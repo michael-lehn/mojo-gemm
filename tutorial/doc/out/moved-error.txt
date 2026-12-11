@@ -1,0 +1,4 @@
+$ mojo run moved_error.mojo
+moved_error.mojo:8:10: error: use of uninitialized value 'a'
+    print(a)
+         ^

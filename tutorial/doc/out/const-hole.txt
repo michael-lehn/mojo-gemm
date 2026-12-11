@@ -1,0 +1,3 @@
+$ mojo run const_hole.mojo
+  1.0  2.0  3.0
+  42.0  2.0  3.0

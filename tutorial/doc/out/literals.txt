@@ -1,0 +1,10 @@
+$ mojo run literals.mojo
+0.1 + 0.2 == 0.3:         True
+(1 / 3) * 3 == 1:         True
+(1.0 + 1e-20) - 1.0:      1e-20
+1e308 * 10.0 / 10.0:      1e+308
+7 / 2:                    3.5
+a + b == 0.3:             False
+(one + 1e-20) - one:      0.0
+big * 10.0 / 10.0:        inf
+seven / 2:                3

@@ -1,0 +1,2 @@
+$ mojo run two_modules.mojo 2>&1 | grep error:
+two_modules.mojo:2:22: error: import of 'show' is ambiguous

@@ -1,0 +1,5 @@
+$ mojo run self_error.mojo
+self_error.mojo:3:27: error: unqualified access to struct parameter 'T'; use 'Self.T' instead
+    var data: List[Scalar[T]]
+                          ^
+                          Self.T

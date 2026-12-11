@@ -1,0 +1,3 @@
+$ mojo run eps.mojo
+eps for Float64: 2.220446049250313e-16
+eps for Float32: 1.1920929e-07

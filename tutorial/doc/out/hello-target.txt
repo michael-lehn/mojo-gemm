@@ -1,0 +1,6 @@
+$ mojo build --print-effective-target hello.mojo
+Effective target configuration:
+  --target-triple arm64-apple-darwin25.6.0
+  --target-cpu apple-m5
+  --target-features +aes,+bf16,+complxnum,+crc,+cssc,+dotprod,+fp-armv8,+fp16fml,+fpac,+fullfp16,+hbc,+i8mm,+jsconv,+lse,+mte,+neon,+pauth,+perfmon,+ras,+rcpc,+rdm,+sha2,+sha3,+sme,+sme-b16b16,+sme-f16f16,+sme-f64f64,+sme-i16i64,+sme2,+sme2p1,+specres2,+wfxt
+  --target-accelerator metal:5

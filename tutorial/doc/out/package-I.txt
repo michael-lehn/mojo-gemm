@@ -1,0 +1,2 @@
+$ mojo build -I . app/main.mojo && ./main
+axpy1(2, 3, 1) = 7.0

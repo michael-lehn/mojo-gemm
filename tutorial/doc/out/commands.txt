@@ -1,0 +1,11 @@
+$ mojo --help | sed -n '/^COMMANDS/,/^OPTIONS/p' | sed '$d'
+COMMANDS
+        run        — Builds and executes a Mojo file.
+        build      — Builds an executable from a Mojo file.
+        repl       — Launches the Mojo REPL.
+        debug      — Launches the Mojo debugger using the command-line interface or an external editor.
+        precompile — Precompiles a Mojo package.
+        format     — Formats Mojo source files.
+        doc        — Compiles docstrings from a Mojo file.
+        demangle   — Demangles the given name.
+

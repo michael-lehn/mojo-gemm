@@ -1,0 +1,2 @@
+$ mojo build scalar.mojo
+mojo: error: module does not contain a 'main' function

@@ -1,0 +1,2228 @@
+% A bfloat16 GEMM with SME2 in Mojo: bf16/gemm_bf16.mojo
+%
+%   lualatex bf16-gemm.tex; lualatex bf16-gemm.tex
+%
+\documentclass[11pt,a4paper]{article}
+\usepackage{fontspec}
+\usepackage{amsmath}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{xcolor,luacolor,lua-ul}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,calc,decorations.pathreplacing,patterns,positioning}
+\usepackage{listings}
+\usepackage{booktabs}
+\usepackage{caption}
+\usepackage[skip=\medskipamount]{parskip}
+\usepackage{hyperref}
+\hypersetup{colorlinks,linkcolor=kw,urlcolor=kw,citecolor=kw}
+
+\definecolor{cA}{RGB}{214,231,248}
+\definecolor{cB}{RGB}{252,226,200}
+\definecolor{cC}{RGB}{214,240,214}
+\definecolor{cZ}{RGB}{235,225,245}
+\definecolor{kw}{RGB}{0,60,140}
+\definecolor{cm}{RGB}{110,110,110}
+\definecolor{ttbg}{gray}{0.92}
+\definecolor{lstbg}{gray}{0.95}
+
+% typewriter text on a light grey background (lua-ul: no change of the
+% line spacing, line breaks possible)
+\let\origtexttt\texttt
+\renewcommand{\texttt}[1]{\highLight[ttbg]{\origtexttt{#1}}}
+\newcommand{\code}[1]{\texttt{#1}}
+\pdfstringdefDisableCommands{\def\code#1{#1}\def\texttt#1{#1}\def\abbr#1{#1}}
+% an abbreviation at its first use: a link to its entry in the list of
+% abbreviations at the end
+\DeclareRobustCommand{\abbr}[1]{\hyperlink{gl:#1}{#1}}
+
+% Mojo: comments start with "# " (a hash and a space; "#16" is an
+% immediate in the assembly strings), "//" starts a comment in assembly.
+\lstdefinelanguage{Mojo}{
+    morekeywords={def,struct,trait,var,comptime,if,elif,else,while,for,in,
+                  return,from,import,raises,raise,mut,out,deinit,ref,and,or,
+                  not,True,False,None,try,except,with,pass,break,continue,
+                  self},
+    sensitive=true,
+    morecomment=[l]{\#\ },
+    morecomment=[l]{//},
+}
+\lstdefinestyle{mojo}{
+    language=Mojo, basicstyle=\ttfamily\small, keywordstyle=\color{kw},
+    commentstyle=\color{cm}, columns=fullflexible, keepspaces=true,
+    numbers=left, numberstyle=\tiny\color{cm}, numbersep=6pt,
+    frame=lines, framesep=4pt, xleftmargin=1.5em, breaklines=true,
+    backgroundcolor=\color{lstbg}, tabsize=8, upquote=true,
+}
+\lstdefinestyle{asm}{
+    basicstyle=\ttfamily\small, columns=fullflexible, keepspaces=true,
+    commentstyle=\color{cm}, morecomment=[l]{//}, frame=lines, framesep=4pt,
+    xleftmargin=1.5em, backgroundcolor=\color{lstbg},
+}
+\lstdefinestyle{plain}{
+    basicstyle=\ttfamily\small, columns=fullflexible, keepspaces=true,
+    frame=lines, framesep=4pt, xleftmargin=1.5em, backgroundcolor=\color{lstbg},
+}
+\lstset{style=mojo,showstringspaces=false}
+
+% long \code{...} tokens: let TeX stretch the spaces rather than overflow
+\tolerance=2000
+\emergencystretch=3em
+
+% \src{a}{b}: lines a to b of the source file, with their line numbers.
+\newcommand{\srcfile}{../../bf16/gemm_bf16.mojo}
+\newcommand{\src}[2]{\lstinputlisting[basicstyle=\ttfamily\footnotesize,
+  firstline=#1,lastline=#2,firstnumber=#1]{\srcfile}}
+\newcommand{\example}[2]{\lstinputlisting[basicstyle=\ttfamily\footnotesize,
+  firstline=#1,lastline=#2,firstnumber=#1]{../../bf16/example.mojo}}
+
+\title{A bfloat16 matrix product with the\\ Scalable Matrix Extension in Mojo\\[2pt]
+       \large\texttt{bf16/gemm\_bf16.mojo}}
+\author{}
+\date{November 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent
+This document describes a \abbr{GEMM} (general matrix-matrix multiply) for
+bfloat16 (brain floating point, 16 bits) written in Mojo: it computes
+$C \leftarrow \beta C + \alpha A B$ with $A$, $B$ and $C$ in bfloat16 on
+one core of an Apple M5, with the matrix unit of \abbr{SME2} (Arm Scalable Matrix
+Extension 2).  The products are summed in float32 in the \abbr{ZA} array of the
+matrix unit (ZA is Arm's name for this register array, not an
+abbreviation), and $C$ is rounded to bfloat16 once.  At $n = 1000$ it
+reaches 1760~G operations per second on one core, 81\,\% of the peak of
+the matrix unit and about five times the bfloat16 \code{matmul} of \abbr{MAX}
+(Modular Accelerated Xecution) on all cores of the same machine.
+
+The document starts with a small Mojo program that calls the function,
+then introduces Mojo for a reader who knows C++ and some Python, gives
+the background on arm64, \abbr{SVE} (Scalable Vector Extension) and \abbr{SME}
+(Scalable Matrix Extension), explains the algorithm (frame, packing,
+macro kernel, micro kernel), and finally every function of the source
+file and every instruction of its inline assembly.  It assumes that the
+reader knows some assembly (registers, loads and stores, calling
+conventions) but not arm64.
+\end{abstract}
+
+\tableofcontents
+
+%======================================================================
+\section{A first program}
+\label{sec:first}
+
+The following program multiplies a $100\times 60$ matrix $A$ with a
+$60\times 80$ matrix $B$, both with random bfloat16 elements, and compares
+the result with a simple triple loop in float32
+(\code{bf16/example.mojo}):
+
+\lstinputlisting{../../bf16/example.mojo}
+
+It is built and run from the top directory of the repository:
+\begin{lstlisting}[style=plain,numbers=none]
+$ pixi run mojo build -O3 bf16/example.mojo -o example
+$ ./example
+C(0, 0) = 0.16796875   max. relative error: 0.0015974587
+\end{lstlisting}
+\code{pixi} is the package manager the Mojo compiler comes with
+(Section~\ref{sec:build}); \code{pixi run} runs a command in the
+environment of the project, where \code{mojo} is installed.  The relative
+error is below $2^{-8} \approx 0.0039$, the rounding error of bfloat16:
+the products and their sums are computed in float32, and only the final
+result is rounded to bfloat16.
+
+Even without knowing Mojo the program reads like Python with types.
+\code{List[BFloat16]} (line 17) is a dynamic array of bfloat16 values,
+\code{BFloat16(x)} rounds a value to bfloat16 (line 21).  The matrices are
+stored \emph{column major}: element $(i, j)$ of the $m\times n$ matrix $C$
+is \code{C[i + j*m]}.  Lines 26--28 take raw pointers to the elements of
+the three lists, because \code{gemm\_bf16} works on pointers and strides,
+like a \abbr{BLAS} (Basic Linear Algebra Subprograms) function.  The lines at
+the end are a Mojo specialty: they tell the compiler that the lists must
+live until there (Section~\ref{sec:lifetimes}).
+
+\subsubsection*{The function}
+
+The call in line 29 is
+\begin{lstlisting}[numbers=none]
+def gemm_bf16(
+    m: Int, n: Int, k: Int, alpha: Float32,
+    A: PtrB, incRowA: Int, incColA: Int,
+    B: PtrB, incRowB: Int, incColB: Int,
+    beta: Float32, C: PtrB, incRowC: Int, incColC: Int,
+    mut ws: Workspace,
+)
+\end{lstlisting}
+It computes $C \leftarrow \beta C + \alpha A B$ with an $m\times k$
+matrix $A$, a $k\times n$ matrix $B$ and an $m\times n$ matrix $C$.
+\code{PtrB} is a pointer to bfloat16 values.  Element $(i,j)$ of $C$ is
+at \code{C[i*incRowC + j*incColC]}, and likewise for $A$ and $B$.  For
+column-major storage the row stride is 1 and the column stride is the
+number of rows (or more: \code{incColC} $\ge m$ is what BLAS calls the
+\emph{leading dimension} \code{ldC}); for row-major storage it is the
+other way round.  Any strides are allowed, also for $C$.  As in BLAS, for
+$\beta = 0$ the old content of $C$ is never read (it may contain \abbr{NaN} (not
+a number)).  \code{ws} holds the buffers for the packed copies of $A$ and
+$B$ and for float32 sums of $C$ (Section~\ref{sec:frame}).  They have a
+fixed size of 8\,\abbr{MiB} (mebibytes) and are allocated once, when the workspace is
+created, so \code{gemm\_bf16} itself never allocates memory.
+
+This is the interface of MAX's bfloat16 \code{matmul}, which also has
+$A$, $B$ and $C$ in bfloat16, extended by the strides and by $\alpha$ and
+$\beta$, which \code{matmul} does not have.
+
+\subsubsection*{The result}
+
+Counting one multiplication and one addition as two operations, the
+product needs $2mnk$ of them.  On one performance core of the M5 the
+matrix unit can do at most about 2160 billion of them per second in
+bfloat16 (2160~G operations/s, measured with \code{bench\_sme\_peak.mojo},
+Section~\ref{sec:sme}).  Table~\ref{tab:result} shows what
+\code{gemm\_bf16} reaches for square matrices in row-major storage,
+compared with MAX's bfloat16 \code{matmul} (max-core 26.7) on all cores
+and, for orientation, with two float32 GEMMs on one core: ulmBLAS with
+its SME2 micro kernel and Apple's Accelerate.
+
+\begin{table}[htb]
+\centering
+\begin{tabular}{rrrrr}
+\toprule
+ & \multicolumn{2}{c}{bfloat16} & \multicolumn{2}{c}{float32, one core} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}
+$n$ & \code{gemm\_bf16}, one core & MAX, all cores & ulmBLAS (SME2) & Accelerate \\
+\midrule
+128 & 725 & 98 & 1049 & 175 \\
+200 & 819 & 252 & 667 & 172 \\
+250 & 1054 & 145 & 1302 & 225 \\
+300 & 1118 & 206 & 1019 & 310 \\
+500 & 1502 & 347 & 1562 & 850 \\
+750 & 1654 & 356 & 1671 & 1300 \\
+1000 & 1759 & 366 & 1736 & 1672 \\
+2000 & 1862 & 367 & 1755 & 1543 \\
+4000 & 1774 & 351 & 1753 & 1399 \\
+\bottomrule
+\end{tabular}
+\caption{G operations/s ($2n^3$ operations per product) for $C = AB$,
+square, row major, on an Apple M5 (MacBook Air, no fan), best of three
+samples of at least 0.2\,s each, measured one after the other with
+pauses.  \code{gemm\_bf16} and MAX with \code{bf16/bench.mojo}, the
+float32 columns with \code{cblas\_sgemm} of ulmBLAS (commit c2273e73) and
+of Accelerate (\code{VECLIB\_MAXIMUM\_THREADS=1}).  Differences of about
+5\,\% are within the noise of this machine.}
+\label{tab:result}
+\end{table}
+
+bfloat16 cannot be faster than float32 in the matrix unit: the
+bfloat16 outer product does twice the work of the float32 one per
+instruction, but the unit issues it at half the rate
+(Section~\ref{sec:sme}).  So the 1760 to 1860~G operations/s for
+$n \ge 1000$ are the float32 speed, with half the memory traffic.  That
+more cores would not help much is a property of the M5: its four
+performance cores share one matrix unit (Section~\ref{sec:shared}).  MAX
+computes bfloat16 products with \abbr{NEON} instructions (Arm's 128-bit \abbr{SIMD}
+(single instruction, multiple data) extension; NEON is a name, not an
+abbreviation) through a float32 buffer and does not use the matrix unit.
+
+%======================================================================
+\section{Mojo for C++ programmers}
+\label{sec:mojo}
+
+Mojo is a language by Modular.  Its syntax is that of Python: blocks by
+indentation, \code{def}, \code{for x in ...}, \code{if}/\code{elif}/\code{else},
+\code{\#} for comments.  Its semantics are closer to C++ and Rust: static
+types, compiled ahead of time to machine code through \abbr{MLIR}
+(Multi-Level Intermediate Representation) and \abbr{LLVM} (originally Low Level
+Virtual Machine), values instead of references to objects, compile-time
+parameters instead of templates, and no garbage collector.  This section
+explains what the source file of this document uses, with the C++
+counterpart where there is one.  It is about Mojo 1.2, the version used
+here; Mojo still changes from version to version.
+
+\subsection{Building and running}
+\label{sec:build}
+
+Mojo is installed per project with the package manager pixi.  The file
+\code{pixi.toml} of the repository names the packages (\code{mojo} and
+\code{max-core}, the libraries of MAX); \code{pixi install} downloads them
+into the directory \code{.pixi} of the project.  Then
+\begin{lstlisting}[style=plain,numbers=none]
+pixi run mojo build -O3 file.mojo -o program    # compile to an executable
+pixi run mojo run file.mojo                     # compile and run at once
+\end{lstlisting}
+A program starts at the function \code{main}.  Every file is a
+\emph{module}; \code{from gemm\_bf16 import Workspace, gemm\_bf16}
+imports two names from the file \code{gemm\_bf16.mojo}.  The compiler
+looks for modules in the directory of the file it compiles and in the
+directories given with \code{-I}; \code{std} is the standard library
+(\code{std.random}, \code{std.math}, \dots).  There are no header files
+and no separate linking step: \code{mojo build} compiles the program
+and the modules it imports into one executable.
+
+\subsection{Functions and types}
+
+\begin{lstlisting}[numbers=none]
+def twice(x: Int) -> Int:
+    return 2 * x
+
+def main():
+    var n = twice(21)      # n: Int, the type is inferred
+    var s: Float32 = 0     # with an explicit type
+    print(n, s)
+\end{lstlisting}
+\begin{itemize}
+\item Functions are defined with \code{def}, with types for the arguments
+  and the result.  (Older versions of Mojo had a second keyword
+  \code{fn} for strictly typed functions; Mojo 1.2 rejects it:
+  ``\code{'fn' has been removed; use 'def' instead}''.)
+\item \code{var} declares a variable, like \code{auto} in C++ when the
+  type is left out.
+\item \code{Int} is a 64-bit signed integer, as \code{std::int64\_t}
+  (or \code{ptrdiff\_t}); it is the type of all sizes, indices and strides
+  here.  \code{Float32}, \code{Float64} and \code{BFloat16} are floating-point
+  types, \code{UInt64} and the like are unsigned integers.
+\item \code{//} is the integer division and \code{\%} the remainder,
+  rounded towards $-\infty$ as in Python: $-7 \mathbin{/\!/} 2 = -4$ and
+  $-7 \mathbin{\%} 2 = 1$, while C++ gives $-3$ and $-1$.  All
+  divisions here have non-negative operands, where the two agree.
+\item Conversions are explicit constructor calls: \code{Float32(b)},
+  \code{BFloat16(x)} (rounded to nearest, ties to even), \code{Int(x)}.
+  A computed floating-point value does not narrow implicitly: with
+  \code{def f(x: Float32)}, the call \code{f(2.0 ** -63)} is an error,
+  because \code{2.0 ** -63} is a \code{Float64}.  A literal such as
+  \code{1.0} adapts to the type it is passed to.
+\item \code{x.cast[DType.float32]()} converts a value to another element
+  type, \code{bitcast[DType.uint32](x)} reinterprets its bits (like
+  \code{std::bit\_cast}).
+\end{itemize}
+
+\subsubsection*{Errors are part of the type}
+
+A function that may raise an error is marked with \code{raises}, and a
+function without it cannot call one that raises without handling the
+error with \code{try}:
+\begin{lstlisting}[numbers=none]
+def parse(s: String) raises -> Int:
+    return Int(s)                    # Int(String) raises for "abc"
+
+def main() raises:                   # without raises: compile error
+    print(parse("42"))
+\end{lstlisting}
+The error message without \code{raises} is ``\code{cannot call function
+that may raise in a context that cannot raise}''.  This is like
+\code{noexcept} in C++, but checked by the compiler and the default: a
+function that does not say \code{raises} does not raise.  None of the
+functions of \code{gemm\_bf16.mojo} raises.
+
+\subsubsection*{Scalars are vectors of length 1}
+
+The basic numeric type of Mojo is \code{SIMD[dtype, width]}, a vector of
+\code{width} elements of the element type \code{dtype}:
+\begin{lstlisting}[numbers=none]
+var v = SIMD[DType.float32, 4](1, 2, 3, 4)
+print(v * 2, v.reduce_add())         # [2.0, 4.0, 6.0, 8.0] 10.0
+\end{lstlisting}
+Scalars are vectors of length 1: \code{Float32} is
+\code{SIMD[DType.float32, 1]}, \code{BFloat16} is
+\code{SIMD[DType.bfloat16, 1]}, and even \code{Int} appears as
+\code{SIMD[DType.int, 1]} in the names of the generated functions.  A
+\code{SIMD} value is an LLVM vector of fixed length; on arm64 the compiler
+maps it to NEON (Section~\ref{sec:arm64}), not to the scalable vectors of
+SVE.  The packing uses \code{SIMD[bf16, 32]} (32 bfloat16 values) for
+loads, stores and \code{interleave} (Section~\ref{sec:pack}); the matrix
+unit is programmed in assembly.
+
+\subsection{Compile time: \code{comptime} and parameters}
+\label{sec:comptime}
+
+\begin{lstlisting}[numbers=none]
+comptime MR = 32                        # a constant, like constexpr
+comptime PtrB = MutPointer[BFloat16, MutUntrackedOrigin]   # a type alias
+
+def scale[n: Int](x: Int) -> Int:       # n: a compile-time parameter
+    comptime if n == 2:                 # decided by the compiler
+        return x * n
+    else:
+        return -x
+
+def sum4() -> Int:
+    var s = 0
+    comptime for i in range(4):         # unrolled: i is a constant
+        s += i
+    return s
+\end{lstlisting}
+\begin{itemize}
+\item \code{comptime} names a value or a type that is known at compile
+  time: \code{constexpr} for values, \code{using} for type aliases.
+\item Square brackets hold \emph{parameters}, round brackets
+  \emph{arguments}.  Parameters are known at compile time, like template
+  arguments in C++: \code{scale[2](5)} is an instance of \code{scale}
+  with $n = 2$.  The types of the standard library are parameterized the
+  same way: \code{List[BFloat16]}, \code{SIMD[DType.float32, 4]}.
+\item \code{comptime if} is \code{if constexpr}: the other branch is not
+  compiled into the instance.  \code{comptime for} unrolls a loop with a
+  constant trip count, so that the loop variable is a constant in every
+  copy of the body.
+\end{itemize}
+The source file uses \code{comptime} for the block sizes, the pointer
+types, and the assembly code: a string constant such as \code{KERNEL} is
+a compile-time value, and it is passed as a parameter to
+\code{inlined\_assembly} (Section~\ref{sec:asm}).
+
+\subsection{Structs}
+
+\begin{lstlisting}[numbers=none]
+struct Workspace(Movable):
+    var A: List[BFloat16]
+    var B: List[BFloat16]
+    var C: List[Float32]
+
+    def __init__(out self):
+        self.A = List[BFloat16](length=MC * KC, fill=0)
+        self.B = List[BFloat16](length=KC * NC, fill=0)
+        self.C = List[Float32](length=MC * NC, fill=0)
+
+    def ptr_A(mut self) -> PtrB:
+        return self.A.unsafe_ptr().unsafe_origin_cast[MutUntrackedOrigin]()
+    ...
+\end{lstlisting}
+A \code{struct} is like a C++ class with value semantics: its fields are
+declared with \code{var}, its methods take \code{self} explicitly (as in
+Python), and it is created with \code{Workspace()}, which calls
+\code{\_\_init\_\_}.  There is no inheritance.  \code{(Movable)} declares
+that the struct conforms to the \emph{trait} \code{Movable}, which is what
+a C++ concept is for a template: a set of requirements that the compiler
+checks.  \code{Movable} says that a value of the type can be moved to
+another place.  A struct that does not conform to \code{ImplicitlyCopyable}
+cannot be copied implicitly: \code{var b = a} with a \code{Workspace}
+\code{a} is a compile error (``\code{value of type 'Workspace' cannot be
+implicitly copied}'', with the hint to transfer it with \verb|^|), so a
+\code{Workspace} is never duplicated by accident.
+The destructor is \code{\_\_deinit\_\_}; \code{Workspace} needs none of
+its own, the lists free their memory themselves.
+
+\subsection{Argument conventions}
+
+How an argument is passed is a keyword in front of it:
+\begin{center}
+\begin{tabular}{lll}
+\toprule
+Mojo & meaning & C++ \\
+\midrule
+\code{x: T} (default) & read only, no copy & \code{const T\&} \\
+\code{mut x: T} & the caller's value, modifiable & \code{T\&} \\
+\code{var x: T} & the function owns a value of its own & \code{T} (by value, moved in) \\
+\code{out self} & the value to be initialized & the object in a constructor \\
+\code{deinit self} & the value to be destroyed & \code{this} in a destructor \\
+\bottomrule
+\end{tabular}
+\end{center}
+So \code{gemm\_bf16(\dots, mut ws: Workspace)} may write into the
+buffers of the caller's workspace, and \code{def ptr\_A(mut self)} is a
+method that may modify its object (it returns a pointer through which the
+buffer is written), while a method with plain \code{self} is
+\code{const}.  The integer and pointer arguments of all functions here
+are passed with the default convention; for such small values that is
+the same as passing them by value.
+
+A value is moved with the \emph{transfer operator} \verb|^|:
+\code{take(s\^{})} passes \code{s} to a \code{var} argument and ends the
+lifetime of \code{s} in the caller, like \code{take(std::move(s))}, except
+that \code{s} cannot be used afterwards at all.
+
+\subsection{Lifetimes: destroyed after the last use}
+\label{sec:lifetimes}
+
+In C++ a local object is destroyed at the end of its scope.  In Mojo it
+is destroyed right after its \emph{last use}.  With a struct that prints
+in its constructor and in its destructor:
+\begin{lstlisting}[numbers=none]
+def main():
+    var a = Noisy("a")      # prints "init a"
+    print("after init")
+    print("end of main")
+\end{lstlisting}
+prints \code{init a}, \code{del a}, \code{after init}, \code{end of main}:
+\code{a} is never used after its initialization, so it is destroyed
+immediately.  For most values this is invisible and saves memory.  It
+matters as soon as raw pointers are involved, because a raw pointer does
+not count as a use of the value it points into (next section).  The
+first program takes pointers \code{Ap}, \code{Bp}, \code{Cp} to the
+elements of the lists \code{A}, \code{B}, \code{C} and works through
+them.  Without lines 45--47 a list that is used only through its pointer
+could be destroyed, and its memory freed, before \code{gemm\_bf16} reads
+it.  \code{\_ = A\^{}} moves \code{A} into the discarded name \code{\_}:
+a use of \code{A} at this point, which ends its lifetime there.  In the
+first program the lists are also used directly in the check after the
+call, so the three lines are not strictly needed; they keep the program
+correct when the check is removed.
+
+\subsection{Pointers and origins}
+\label{sec:pointers}
+
+\code{Pointer[T, origin]} is a pointer to values of type \code{T}.  Its
+second parameter, the \emph{origin}, says what it points into.
+\code{A.unsafe\_ptr()} for a \code{List} \code{A} returns a
+\code{Pointer[BFloat16, origin\_of(A)]}: the compiler knows that the
+pointer points into \code{A}, keeps \code{A} alive as long as the pointer
+is used, and does not allow it to be used after \code{A} is gone.  This
+is how Rust's borrow checker works, with the origin in the role of a
+lifetime.
+
+For a pointer that is stored in a struct, passed through several
+functions or computed with offsets, as here, the origin is in the way.
+\code{unsafe\_origin\_cast[MutUntrackedOrigin]()} removes it: the
+result points to modifiable memory of unknown origin, like a plain C
+pointer, and the compiler no longer connects it to the list.  With a
+struct \code{Box} that prints in its destructor:
+\begin{lstlisting}[numbers=none]
+var b = Box(1)
+var p = Pointer(to=b.x)                                    # tracked
+print("tracked:", p[])      # prints 1, then b is destroyed
+var c = Box(2)
+var q = Pointer(to=c.x).unsafe_origin_cast[MutUntrackedOrigin]()
+print("untracked:", q[])    # c was destroyed already: q dangles
+\end{lstlisting}
+The output is \code{tracked: 1}, \code{del Box}, \code{del Box},
+\code{untracked: 2}: \code{c} is destroyed right after the pointer was
+taken, because the untracked pointer is not a use of \code{c}.  That the
+memory still holds 2 is luck.  Hence the lines \code{\_ = A\^{}} of the
+first program.
+
+\code{MutPointer[T, MutUntrackedOrigin]} is a pointer whose origin is
+modifiable memory; the source file names the two it needs:
+\begin{lstlisting}[numbers=none]
+comptime PtrB = MutPointer[BFloat16, MutUntrackedOrigin]   # BFloat16 *
+comptime PtrF = MutPointer[Float32, MutUntrackedOrigin]    # float *
+\end{lstlisting}
+The operations on pointers:
+\begin{center}
+\begin{tabular}{ll}
+\toprule
+Mojo & C++ \\
+\midrule
+\code{p[]} & \code{*p} \\
+\code{p[unsafe\_offset=i]} & \code{p[i]} \\
+\code{p.unsafe\_offset(i)} & \code{p + i} \\
+\code{p.unsafe\_load[width=32](i)} & load 32 consecutive values at \code{p + i} as one \code{SIMD} \\
+\code{p.unsafe\_store(i, v)} & store the \code{SIMD} value \code{v} at \code{p + i} \\
+\code{Int(p)} & \code{reinterpret\_cast<std::intptr\_t>(p)} \\
+\bottomrule
+\end{tabular}
+\end{center}
+The \code{unsafe} in the names says that nothing is checked: no bounds,
+no lifetime.  The indexing of a \code{List}, \code{A[i]}, is checked:
+an index out of range stops the program (``\code{index 5 is out of
+bounds}''), also in a build with \code{-O3}.  The computational code
+therefore works with pointers.  Mojo 1.2 still accepts \code{p[i]}, with a warning that
+it is deprecated in favour of \code{p[unsafe\_offset=i]}.
+
+\subsection{Lists and arrays}
+
+\code{List[T]} is \code{std::vector<T>}: \code{List[BFloat16](length=n,
+fill=0)} has \code{n} zeros, \code{len(A)} is its length, \code{A[i]} an
+element, \code{A.unsafe\_ptr()} the
+pointer to the first element, \code{A.copy()} an explicit copy.
+\code{Array[T, n]} is \code{std::array<T, n>}, a fixed number of elements
+inside the value itself, on the stack for a local variable;
+\code{Array[Float32, 1024](uninitialized=True)} leaves the elements
+uninitialized, like a C++ array without initializer.
+
+\subsection{Decorators}
+
+A line with \code{@} in front of a function changes how it is compiled:
+\begin{description}
+\item[\code{@always\_inline}] The function is always inlined
+  (\code{\_\_attribute\_\_((always\_inline))}).  All small helpers here
+  have it, in particular the wrappers of the assembly blocks.
+\item[\code{@no\_inline}] The function is never inlined
+  (\code{\_\_attribute\_\_((noinline))}).
+\item[\code{@\_\_llvm\_metadata(`llvm.arm\_streaming`, `llvm.arm\_new\_za`)}]
+  attaches attributes to the function in the generated LLVM code.
+  \code{llvm.arm\_streaming} makes it a \emph{streaming} function, the
+  Mojo counterpart of the C attribute \code{\_\_arm\_streaming};
+  \code{llvm.arm\_new\_za} gives it ZA content of its own, the counterpart
+  of \code{\_\_arm\_new("za")} (Section~\ref{sec:streaming}).  The double
+  underscores say that it is not an official part of the language.
+\end{description}
+
+\subsection{Inline assembly}
+\label{sec:asm}
+
+\code{inlined\_assembly} from \code{std.sys.\_assembly} inserts assembly
+code into a function, as \code{asm volatile} in C++ does:
+\begin{lstlisting}[numbers=none]
+@always_inline
+def fpsr_get() -> UInt64:
+    return inlined_assembly["mrs $0, fpsr", UInt64, constraints="=r"]()
+\end{lstlisting}
+Its three parameters are the assembly code (a compile-time string), the
+type of the result (\code{NoneType} for none), and the
+\emph{constraints}; its arguments are the input operands.  The
+constraints are those of LLVM's inline assembly, the same that clang
+generates from the \abbr{GNU} (GNU's Not Unix) syntax of C:
+\begin{itemize}
+\item \code{\$0}, \code{\$1}, \dots\ in the code are the operands in the
+  order of the constraints.  \code{=r} is an output in a general-purpose
+  register (the result), \code{r} an input in a general-purpose register.
+  So \code{"=r"} with no arguments: \code{\$0} is the result,
+  \code{"r,r,r,r"} with four arguments: \code{\$0} to \code{\$3} are the
+  four arguments.
+\item \code{\~{}\{x9\}}, \code{\~{}\{v0\}}, \code{\~{}\{p0\}} name
+  registers that the code changes (\emph{clobbers}); the compiler does
+  not keep values there across the block.  \code{\~{}\{memory\}} says that
+  the code reads or writes memory, so that the compiler neither keeps
+  values of memory in registers across it nor moves loads and stores
+  across it.  \code{\~{}\{cc\}}: the condition flags.
+\item The assembly code is a string over several lines (\code{"""} as in
+  Python).  Labels are numbers, \code{1:}; \code{b.ne 1b} jumps back to
+  the nearest label 1, \code{b.ge 9f} forward to the nearest label 9.
+  Numeric labels may occur many times, so the same block can be inlined
+  in several places.  \code{//} starts a comment that the assembler
+  ignores.
+\end{itemize}
+The C++ equivalent of \code{fpsr\_get} is
+\code{asm volatile("mrs \%0, fpsr" : "=r"(r));}.  All assembly blocks of
+the source file follow one pattern: the arguments are pointers and
+integers in general-purpose registers, the code uses \code{x9} to
+\code{x17} as scratch registers and declares them and every vector and
+predicate register as clobbered (\code{CLOBBERS}, Section~\ref{sec:fn-helpers}).
+Nothing is passed in vector registers between Mojo and assembly, so the
+compiler's register allocation never has to deal with SVE or SME state.
+
+%======================================================================
+\section{Background: arm64, SVE and SME in a nutshell}
+\label{sec:background}
+
+This section gives just enough background to read the rest; it follows
+the corresponding section of the document on the small-matrix \abbr{DGEMM}
+(double-precision GEMM) of ulmBLAS (\code{doc/small-dgemm} of the
+repository sme2-gemm-ukernel-study), but for 16- and 32-bit elements
+instead of 64-bit ones.  Section~\ref{sec:insns} has the details of the
+individual instructions.
+
+\subsection{Ordinary arm64}
+\label{sec:arm64}
+
+arm64 (AArch64) has 31 general-purpose 64-bit registers \code{x0}--\code{x30}
+(\code{w0}--\code{w30} are their lower 32 bits), a stack pointer \code{sp}
+and a zero register \code{xzr}.  Loads and stores are separate
+instructions; arithmetic works on registers only.  \code{bl} calls a
+function (the return address goes to \code{x30}), \code{ret} returns.
+There are 32 SIMD (single instruction, multiple data) and floating-point
+registers \code{v0}--\code{v31} of 128 bits (``NEON''); \code{s0}--\code{s31}
+denote their lower 32 bits, used for a single \code{Float32}.
+
+The calling convention \abbr{AAPCS64} (Procedure Call Standard for the Arm
+64-bit Architecture) passes the first eight integer or pointer arguments
+in \code{x0}--\code{x7} and the first eight floating-point arguments in
+\code{s0}/\code{d0}--\code{s7}/\code{d7}.  A function must preserve
+\code{x19}--\code{x28} and the lower halves \code{d8}--\code{d15} of
+\code{v8}--\code{v15} for its caller.  The scratch registers
+\code{x9}--\code{x17} of the assembly blocks need not be preserved; the
+clobber list tells the compiler that they are used.  \abbr{FPSR} (floating-point
+status register) collects the exception flags of floating-point
+operations (Section~\ref{sec:fpsr}).
+
+\subsection{bfloat16}
+\label{sec:bf16}
+
+bfloat16 is the upper half of a float32: the same sign bit, the same 8
+bits of exponent, but only 7 of the 23 bits of the fraction
+(Figure~\ref{fig:bf16}).  It has the range of float32 (up to about
+$3.4\cdot 10^{38}$) and a relative precision of $2^{-8}$ (8 significant
+bits with the implicit one).  float16 (\abbr{IEEE} (Institute of Electrical and
+Electronics Engineers) 754 binary16) has 5 bits of exponent and 10 of
+fraction instead: more precision, much less range.  Two consequences are
+used in the code:
+\begin{itemize}
+\item A bfloat16 value becomes the float32 value of the same number when
+  16 zero bits are appended below it.  No arithmetic is needed: the
+  kernel widens a vector of bfloat16 values by interleaving it with a
+  vector of zeros (\code{zip1}, \code{zip2}, Section~\ref{sec:moveC}).
+\item The other direction rounds: float32 to bfloat16 drops 16 bits of
+  the fraction, rounded to nearest with ties to even (\code{bfcvt}).
+\end{itemize}
+
+\begin{figure}[htb]
+\centering
+\begin{tikzpicture}[x=0.34cm,y=0.55cm,font=\scriptsize]
+  % float32
+  \fill[cB] (0,0) rectangle (1,1);
+  \fill[cA] (1,0) rectangle (9,1);
+  \fill[cC] (9,0) rectangle (16,1);
+  \fill[gray!25] (16,0) rectangle (32,1);
+  \draw[step=1,gray!60] (0,0) grid (32,1);
+  \draw[thick] (0,0) rectangle (32,1);
+  \draw[very thick] (16,-0.2) -- (16,1.2);
+  \node[anchor=east,font=\small] at (-0.3,0.5) {float32};
+  \node at (0.5,1.5) {s};
+  \node at (5,1.5) {exponent (8)};
+  \node at (12.5,1.5) {fraction (7)};
+  \node at (24,1.5) {fraction (16 more)};
+  % bfloat16
+  \fill[cB] (0,-2) rectangle (1,-1);
+  \fill[cA] (1,-2) rectangle (9,-1);
+  \fill[cC] (9,-2) rectangle (16,-1);
+  \draw[step=1,gray!60] (0,-2) grid (16,-1);
+  \draw[thick] (0,-2) rectangle (16,-1);
+  \node[anchor=east,font=\small] at (-0.3,-1.5) {bfloat16};
+  \node[anchor=west,align=left] at (16.5,-1.5)
+    {widening: append 16 zero bits\\narrowing: round away 16 bits};
+  % float16
+  \fill[cB] (0,-4) rectangle (1,-3);
+  \fill[cA] (1,-4) rectangle (6,-3);
+  \fill[cC] (6,-4) rectangle (16,-3);
+  \draw[step=1,gray!60] (0,-4) grid (16,-3);
+  \draw[thick] (0,-4) rectangle (16,-3);
+  \node[anchor=east,font=\small] at (-0.3,-3.5) {float16};
+  \node[anchor=west] at (16.5,-3.5) {exponent 5 bits, fraction 10 bits};
+\end{tikzpicture}
+\caption{The bits of float32, bfloat16 and float16, the sign bit on the
+left.  bfloat16 is the upper half of float32.}
+\label{fig:bf16}
+\end{figure}
+
+\subsection{SVE: vectors with predicates}
+
+SVE (Scalable Vector Extension) adds 32 vector registers
+\code{z0}--\code{z31} and 16 predicate registers \code{p0}--\code{p15}.  The
+length of a vector is not fixed by the architecture, only by the hardware
+(\emph{scalable}).  On the M5, SVE exists only in streaming mode
+(Section~\ref{sec:streaming}), and there the vectors have 512 bits:
+\textbf{16 float32 values or 32 bfloat16 values} per vector.  The suffix
+of a register in an instruction gives the size of the elements:
+\code{z4.s} is \code{z4} as 16 elements of 32 bits (single), \code{z8.h}
+as 32 elements of 16 bits (half), \code{.b} would be bytes and \code{.d}
+64-bit elements.  The elements of a vector are called \emph{lanes}.
+
+Table~\ref{tab:registers} lists all registers that appear in this
+document.
+
+\begin{table}[htb]
+\centering
+\small
+\begin{tabular}{llrl}
+\toprule
+registers & extension & size & content \\
+\midrule
+\code{x0}--\code{x30} & arm64 & 64 bits & integers, addresses \\
+\code{w0}--\code{w30} & arm64 & 32 bits & lower half of \code{x}$n$ \\
+\code{sp}, \code{xzr} & arm64 & 64 bits & stack pointer, constant zero \\
+\code{v0}--\code{v31} & NEON & 128 bits & 4 float32 or 8 bfloat16 values \\
+\code{s0}--\code{s31} & NEON & 32 bits & 1 float32, lower part of \code{v}$n$ \\
+\code{z0}--\code{z31} & SVE & 512 bits & 16 float32 or 32 bfloat16 values (streaming mode) \\
+\code{p0}--\code{p15} & SVE & 64 bits & predicate, one bit per byte of a \code{z}
+  register \\
+\code{pn8}--\code{pn15} & SME2 & 64 bits & \code{p8}--\code{p15} used as
+  predicate-as-counter \\
+\code{za0.s}--\code{za3.s} & SME & $16\times 16\times 32$ bits & 4 tiles of
+  $16\times 16$ float32 values (Section~\ref{sec:sme}) \\
+ZA & SME & $64\times 512$ bits & 4\,\abbr{KiB} (kibibytes), the four tiles together \\
+FPSR & arm64 & 32 bits & floating-point status (Section~\ref{sec:fpsr}) \\
+\bottomrule
+\end{tabular}
+\caption{The registers used in this document.  Sizes of \code{z}, \code{p}
+and ZA for streaming mode on the M5 (vector length 512 bits).}
+\label{tab:registers}
+\end{table}
+
+\subsubsection*{Predicates}
+
+A predicate register says which lanes of an instruction are active.  It
+has one bit per \emph{byte} of a \code{z} register, 64 bits for 512-bit
+vectors, so that the same register can describe lanes of any size.  For
+16-bit lanes (\code{.h}) every second bit counts, for 32-bit lanes
+(\code{.s}) every fourth (Figure~\ref{fig:pred-bits}).
+
+\begin{description}
+\item[\code{ptrue p0.s}] makes all lanes active for 32-bit elements:
+  bits $0, 4, 8, \dots, 60$ are set.  \code{ptrue p1.h} sets bits
+  $0, 2, 4, \dots, 62$, all 32 lanes of 16 bits.
+\item[\code{whilelt p2.h, xzr, x5}] (``while less than'') makes lane $i$
+  active if and only if $0 + i < \code{x5}$: the first \code{x5} lanes of
+  16 bits (at most 32).  With \code{x5} the number $m_r$ of rows of a
+  tile of $C$ that exist, \code{p2} covers exactly these rows of a
+  column of 32 bfloat16 values.
+\item[\code{/z} and \code{/m}] after a predicate in an instruction:
+  \code{/z} (``zeroing'') sets the inactive lanes of the result to zero,
+  \code{/m} (``merging'') leaves them as they were.  A load with
+  \code{/z} does not read the memory of inactive lanes at all, a store
+  does not write it.  This is how the kernel handles the border of a
+  matrix: the memory behind the last row may belong to something else or
+  may not exist.
+\end{description}
+
+\begin{figure}[htb]
+\centering
+\begin{tikzpicture}[x=0.19cm,y=0.5cm]
+  % .h: every second bit
+  \foreach \b in {0,...,63} {
+    \pgfmathtruncatemacro{\m}{mod(\b,2)}
+    \ifnum\m=0 \fill[cA] (\b,0) rectangle (\b+1,1); \fi
+    \pgfmathtruncatemacro{\q}{mod(\b,4)}
+    \ifnum\q=0 \fill[cB] (\b,-2) rectangle (\b+1,-1); \fi
+  }
+  \draw[step=1,gray!60] (0,0) grid (64,1);
+  \draw[step=1,gray!60] (0,-2) grid (64,-1);
+  \foreach \l in {0,...,31} { \draw (2*\l,0) rectangle (2*\l+2,1); }
+  \foreach \l in {0,...,15} { \draw[thick] (4*\l,-2) rectangle (4*\l+4,-1); }
+  \foreach \b in {0,16,32,48} { \node[font=\scriptsize] at (\b+0.5,1.5) {\b}; }
+  \node[anchor=east,font=\small] at (-0.5,0.5) {\code{.h}: 32 lanes};
+  \node[anchor=east,font=\small] at (-0.5,-1.5) {\code{.s}: 16 lanes};
+\end{tikzpicture}
+\caption{The 64 bits of a predicate register.  For 16-bit lanes
+(\code{.h}) the shaded bits $0, 2, 4, \dots$ count, one per lane; for
+32-bit lanes (\code{.s}) the bits $0, 4, 8, \dots$  A predicate made with
+\code{ptrue p0.s} therefore activates only the \emph{even} lanes of an
+instruction on \code{.h} elements.}
+\label{fig:pred-bits}
+\end{figure}
+
+The last sentence of the caption describes a real bug of the first
+version of the kernel: the bfloat16 outer products were governed by the
+predicate \code{p0} made with \code{ptrue p0.s}.  For an instruction on
+16-bit elements this activates only every second element, so the
+second value of every pair (Section~\ref{sec:bfmopa}) was ignored and
+half of the products were missing.  The kernel uses \code{p1}
+(\code{ptrue p1.h}) for the outer products and \code{p0} for the
+instructions on 32-bit elements.
+
+\emph{Predicate-as-counter} (SME2) is a second encoding of ``the first
+$n$ elements are active'', for instructions that work on 2 or 4 vectors
+at once (a normal predicate covers only one vector).  Only the registers
+\code{pn8}--\code{pn15} can be used in this way.  \code{ptrue pn8.h} makes
+all elements active; the two-vector loads of the micro kernel use it.
+
+\subsection{Two modes: normal mode and streaming mode}
+\label{sec:streaming}
+
+SME gives the core a second execution mode, \emph{streaming mode}.
+\code{smstart sm} switches into it, \code{smstop sm} back to \emph{normal
+mode}.  In normal mode the core runs ordinary arm64 code with its 128-bit
+NEON registers.  In streaming mode the core still runs the program: it
+fetches the instructions, executes the integer instructions, branches and
+address computations.  But the vector instructions go to the matrix
+unit, which has its own, wider registers: \code{z0}--\code{z31} and
+\code{p0}--\code{p15} with 512-bit vectors, and the ZA array.  The
+ulmBLAS document tested on the M5 which instructions are allowed where
+(Table~\ref{tab:modes}).
+
+\begin{table}[htb]
+\centering
+\begin{tabular}{lcc}
+\toprule
+instruction & normal mode & streaming mode \\
+\midrule
+integer, branches, \code{ldr}/\code{str} & yes & yes \\
+scalar floating point (\code{fadd s0, s1, s2}) & yes & yes \\
+NEON (\code{fadd v0.4s, v1.4s, v2.4s}) & yes & \textbf{no} \\
+SVE (\code{fadd z0.s, z1.s, z2.s}) & \textbf{no} & yes \\
+\code{bfmopa}, slices of ZA (needs ZA switched on) & \textbf{no} & yes \\
+\bottomrule
+\end{tabular}
+\caption{Instructions allowed in the two modes on the M5 (``no'': the
+program gets the signal \code{\abbr{SIGILL}} (illegal instruction)).}
+\label{tab:modes}
+\end{table}
+
+\begin{itemize}
+\item \textbf{ZA} is switched on and off separately, with \code{smstart za} and
+  \code{smstop za}.  \code{smstart} without operand switches on both,
+  streaming mode and ZA.  The outer products need both.
+\item \textbf{The switch clears the vector registers.}  \code{smstart sm} and
+  \code{smstop sm} set all \code{z} and \code{p} registers to zero, and with
+  them \code{v0}--\code{v31}, which are parts of the \code{z} registers.
+  No floating-point value survives a mode switch in a register.
+\item \textbf{The compiler has to know the mode of every function.}  A function
+  compiled for normal mode may use NEON and cannot run in streaming mode.
+  In C the attributes \code{\_\_arm\_streaming} and
+  \code{\_\_arm\_locally\_streaming} declare the mode; in Mojo the
+  decorator \code{@\_\_llvm\_metadata(`llvm.arm\_streaming`)} does the same
+  as \code{\_\_arm\_streaming}.  The compiler then inserts
+  \code{smstart sm} before and \code{smstop sm} after every call of such a
+  function from normal mode, and vice versa for calls of normal functions
+  from streaming code.
+\item \textbf{The compiler also manages ZA.}  A function with
+  \code{llvm.arm\_new\_za} has ZA content of its own.  The compiler
+  switches ZA on at its beginning and off at its end, and it first saves
+  the ZA content of a caller if the calling convention asks for that.
+  This is the \emph{lazy save}: a function that holds data in ZA and calls
+  another one may leave its data in ZA and register a save buffer in the
+  system register \code{TPIDR2\_EL0}.  A callee that needs ZA must then
+  save that data first, with the runtime function
+  \code{\_\_arm\_tpidr2\_save}.  The beginning of \code{mgemm}:
+\begin{lstlisting}[style=asm,numbers=none]
+    mrs     x8, TPIDR2_EL0         // a caller's ZA content to save?
+    cbz     x8, 1f
+    bl      __arm_tpidr2_save      // then save it now
+    msr     TPIDR2_EL0, xzr
+    zero    {za}
+1:  smstart za                     // ZA on
+\end{lstlisting}
+  The compiler does this only for a function that visibly uses ZA.  An
+  assembly block is opaque to it, so a block that uses ZA must list it
+  among its clobbers (\code{\~{}\{za\}}, Section~\ref{sec:fn-helpers}).
+  Without that the function gets no \code{smstart za}, and its first ZA
+  instruction raises SIGILL.  The first versions of this kernel ran into
+  exactly this, concluded that the attribute had no effect, and switched
+  ZA on by hand with \code{smstart za} in an assembly block.  That works
+  as long as no caller holds data in ZA, but it skips the lazy save: the
+  ZA data of such a caller would be lost.
+\item \textbf{Switching costs time,} about 30\,ns (nanoseconds) on the M5 for a
+  call of an empty function that enters streaming mode and switches on ZA
+  (measured in the ulmBLAS study).  For a $32\times 32$ tile with
+  $k = 1000$, which takes about 1.2\,$\mu$s (microseconds), that would
+  still be 2.5\,\%; the kernel therefore switches once per block, not
+  per tile.
+\end{itemize}
+
+\subsection{SME: the ZA array}
+\label{sec:sme}
+
+The second addition of SME is the ZA array, a two-dimensional register of
+$\mathit{SVL}\times\mathit{SVL}$ bits, with \abbr{SVL} (streaming vector length)
+the length of a vector in streaming mode, here $512\times 512$ bits $=
+4$\,KiB: 64 rows of 64 bytes.  Seen as 32-bit elements, ZA consists of
+\textbf{four tiles} \code{za0.s}--\code{za3.s}, each a $16\times 16$
+matrix of float32 values.  Tile $t$ consists of the ZA rows $t, t+4, t+8,
+\dots, t+60$; its row $r$ is ZA row $4r + t$.  (As 64-bit elements there
+would be eight tiles of $8\times 8$, as 16-bit elements two of
+$32\times 32$.)
+
+The name of a tile says how an instruction accesses it:
+\begin{center}
+\begin{tabular}{lll}
+\toprule
+name & meaning & used by \\
+\midrule
+\code{za1.s} & the whole tile 1 ($16\times 16$ float32) & \code{bfmopa}, \code{zero} \\
+\code{za1h.s[w12, 0]} & row \code{w12} of tile 1 (\emph{horizontal slice}) &
+  loads, stores, moves \\
+\code{za1v.s[w12, 0]} & column \code{w12} of tile 1 (\emph{vertical slice}) &
+  loads, stores, moves \\
+\bottomrule
+\end{tabular}
+\end{center}
+A slice, row or column, is 16 float32 values, one vector.  It can be
+loaded from or stored to 16 consecutive float32 values in memory, or
+copied to or from a \code{z} register (\code{mova}).  The slice number is
+a register \code{w12}--\code{w15} plus a small constant; the tile number
+is part of the instruction and must be a constant.
+
+\subsection{The bfloat16 outer product}
+\label{sec:bfmopa}
+
+The central instruction is the \emph{widening outer product}
+\begin{lstlisting}[style=asm,numbers=none]
+bfmopa za0.s, p1/m, p1/m, z2.h, z0.h
+\end{lstlisting}
+\code{z2} and \code{z0} hold 32 bfloat16 values each, which are read as 16
+pairs.  Element $(i,j)$ of the float32 tile \code{za0} receives the
+product of pair $i$ of \code{z2} and pair $j$ of \code{z0}, a dot product
+of length two:
+\[
+  \mathtt{za0}[i][j] \mathrel{+}= z2[2i]\, z0[2j] + z2[2i+1]\, z0[2j+1],
+  \qquad i, j = 0, \dots, 15
+\]
+(Figure~\ref{fig:bfmopa}).  These are 512 multiply-adds (1024
+operations), twice as many as in the float32 outer product
+\code{fmopa za0.s, p0/m, p0/m, z2.s, z0.s} ($16 \times 16$ multiply-adds).
+The two predicates govern the 16-bit elements of the two vectors (hence
+\code{p1}, made with \code{ptrue p1.h}).
+
+\begin{figure}[htb]
+\centering
+\begin{tikzpicture}[x=0.36cm,y=0.36cm]
+  % z0 on top: 8 pairs (2 cells each), pair 3 highlighted
+  \foreach \c in {0,...,7} {
+    \fill[cA!45] (2*\c,1.5) rectangle (2*\c+2,2.5);
+    \draw (2*\c,1.5) rectangle (2*\c+2,2.5);
+    \draw[gray] (2*\c+1,1.5) -- (2*\c+1,2.5);
+  }
+  \fill[cA] (6,1.5) rectangle (8,2.5);
+  \draw[thick] (6,1.5) rectangle (8,2.5);
+  \draw[gray] (7,1.5) -- (7,2.5);
+  \node[font=\scriptsize,anchor=south] at (7,2.6) {pair $j$: $a_{2j}$, $a_{2j+1}$};
+  \node[anchor=west,font=\small] at (16.4,2) {\code{z0}};
+  % z2 on the left: 8 pairs, pair 2 highlighted
+  \foreach \r in {0,...,7} {
+    \fill[cB!45] (-2.5,-2*\r) rectangle (-1.5,-2*\r-2);
+    \draw (-2.5,-2*\r) rectangle (-1.5,-2*\r-2);
+    \draw[gray] (-2.5,-2*\r-1) -- (-1.5,-2*\r-1);
+  }
+  \fill[cB] (-2.5,-4) rectangle (-1.5,-6);
+  \draw[thick] (-2.5,-4) rectangle (-1.5,-6);
+  \draw[gray] (-2.5,-5) -- (-1.5,-5);
+  \node[font=\scriptsize,anchor=east,align=right] at (-2.7,-5) {pair $i$:\\$b_{2i}$, $b_{2i+1}$};
+  \node[anchor=north,font=\small] at (-2,-16.2) {\code{z2}};
+  % the tile
+  \fill[cZ] (0,0) rectangle (16,-16);
+  \draw[step=2,gray!60] (0,0) grid (16,-16);
+  \draw[thick] (0,0) rectangle (16,-16);
+  \fill[cZ!60!black!25] (6,-4) rectangle (8,-6);
+  \draw[dashed] (7,1.5) -- (7,-4);
+  \draw[dashed] (-1.5,-5) -- (6,-5);
+  \node[anchor=north,font=\small,align=center] at (8,-16.4)
+    {$\mathtt{za0}[i][j] \mathrel{+}= b_{2i}\, a_{2j} + b_{2i+1}\, a_{2j+1}$};
+\end{tikzpicture}
+\caption{The widening outer product
+\code{bfmopa za0.s, p1/m, p1/m, z2.h, z0.h} ($8\times 8$ of the
+$16\times 16$ elements and 8 of the 16 pairs of each vector shown).  Each
+float32 element of the tile receives the dot product of a pair of
+\code{z2} and a pair of \code{z0}: 512 multiply-adds in all.}
+\label{fig:bfmopa}
+\end{figure}
+
+For a matrix product this means: if the pair is two consecutive values of
+$k$, $(\ell, \ell+1)$, one \code{bfmopa} adds the contribution of two
+steps of $k$ to a $16\times 16$ block of $C$.  The packed operands must
+therefore hold the values of $A$ and $B$ in pairs of $k$
+(Section~\ref{sec:pack}).
+
+\subsubsection*{Throughput and latency}
+
+Table~\ref{tab:peak} shows what one core of the M5 can do
+(\code{bench\_sme\_peak.mojo}: loops of 8 outer products without any
+memory access).  \code{bfmopa} is issued at half the rate of the float32
+\code{fmopa} and does twice the work, so both reach about 2160~G
+operations/s.  All outer products into one tile form a dependency chain;
+then the rate drops to a quarter.  So \textbf{four independent outer
+products in flight}, into the four tiles of ZA, reach the peak.  This one
+fact determines the shape of the micro kernel: a $32\times 32$ tile of
+$C$, held in all four ZA tiles.
+
+\begin{table}[htb]
+\centering
+\begin{tabular}{lrr}
+\toprule
+instruction & G instructions/s & G operations/s \\
+\midrule
+\code{fmopa} float32 & 4.23 & 2170 \\
+\code{bfmopa} bfloat16 $\to$ float32 & 2.08 & 2135 \\
+\code{fmopa} float16 $\to$ float32 & 2.11 & 2164 \\
+\code{fmopa} float64 & 4.18 & 536 \\
+\code{fmopa} float32, all into one tile & 1.05 & 541 \\
+\code{bfmopa}, all into one tile & 0.52 & 540 \\
+\bottomrule
+\end{tabular}
+\caption{Outer products on one performance core of the M5
+(\code{bench\_sme\_peak.mojo}).  Operations per instruction: 512 for
+\code{fmopa} float32, 1024 for the widening \code{bfmopa} and \code{fmopa}
+float16, 128 for float64.}
+\label{tab:peak}
+\end{table}
+
+\subsubsection*{Subnormal numbers}
+
+On the M5, \code{bfmopa} flushes subnormal numbers to zero.  With
+$A = (2^{-63})$, $B = (2^{-64})$ the product $2^{-127}$ is a subnormal
+float32, and \code{gemm\_bf16} returns 0; it also returns 0 with $\alpha
+= 2^{64}$, which would make the value normal again before the final
+rounding, so the zero is already in ZA.  A subnormal input such as
+$2^{-130}$ gives 0 as well, while $2^{-63}\cdot 2^{-63} = 2^{-126}$, the
+smallest normal float32, is kept.  Flushing subnormal values is the
+default behaviour of the bfloat16 dot products in the Arm architecture.
+The M5 also reports FEAT\_EBF16 (extended bfloat16 behaviour,
+\code{sysctl hw.optional.arm.FEAT\_EBF16}), which is selected with the bit
+\abbr{EBF} (extended bfloat16) of \abbr{FPCR} (floating-point control register); the
+kernel leaves FPCR as it is.  For the usual use of bfloat16, where values are far from
+$10^{-38}$, it does not matter.
+
+\subsection{One matrix unit for four cores}
+\label{sec:shared}
+
+The M5 in the MacBook Air has four performance cores and six efficiency
+cores.  Running the peak benchmark in several processes at once shows
+how many matrix units there are:
+
+\begin{center}
+\begin{tabular}{lrr}
+\toprule
+processes & G operations/s per process (float32) & total \\
+\midrule
+1 on performance cores & 2160 & 2160 \\
+2 on performance cores & 1069 & 2137 \\
+4 on performance cores & about 575 & about 2300 \\
+1 on an efficiency core (\code{taskpolicy -b}) & 225 & 225 \\
+1 + 1 (performance + efficiency) & 2155 + 230 & 2385 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The four performance cores share one matrix unit: two processes get half
+of it each, four a quarter.  The efficiency cores have a second, much
+slower one.  For this machine one thread with the matrix unit is
+therefore already close to all there is; a second thread could at most
+take over work that does not use the matrix unit, such as packing with
+NEON.
+
+%======================================================================
+\section{The algorithm}
+\label{sec:algorithm}
+
+\subsection{Overview}
+
+Like every fast implementation of GEMM, \code{gemm\_bf16} computes the
+product \emph{blockwise}: the matrices are split into blocks and panels,
+the parts of the operands that a piece of $C$ needs are copied
+(\emph{packed}) into a buffer whose layout suits the hardware, and a
+small, carefully optimized \emph{micro kernel} computes one tile of $C$
+after the other from the packed data.  The terms are those of Goto and
+van de Geijn and of \abbr{BLIS} (BLAS-like Library Instantiation Software): a
+\emph{panel} is small in one dimension and spans the other dimension of
+the matrix it is taken from; a \emph{block} is large in both.  Here the
+micro kernel computes tiles of $32\times 32$ elements of $C$; while a
+tile is computed, it is held in the four tiles of ZA.
+
+The structure is that of BLIS and ulmBLAS, with the three outer loops in
+a different order:
+\begin{lstlisting}[style=plain,numbers=none]
+for jc = 0, NC, 2 NC, ...:                   columns of B and C
+    for ic = 0, MC, 2 MC, ...:               rows of A and C
+        for pc = 0, KC, 2 KC, ...:           blocks of k
+            pack B(pc:pc+KC-1, jc:jc+NC-1) into Bp    panels of 32 columns
+            pack A(ic:ic+MC-1, pc:pc+KC-1) into Ap    panels of 32 rows
+            mgemm:  the block of C plus alpha Ap Bp
+                for each panel of Bp (32 columns):
+                    for each panel of Ap (32 rows):
+                        ukernel: one 32 x 32 tile, one block of k
+\end{lstlisting}
+In BLIS the loop over the blocks of $k$ is the middle one, and the micro
+kernel adds the product of each block of $k$ to $C$.  For $C$ in bfloat16
+that would round $C$ after every block of $k$.  In \code{gemm\_bf16} it
+is the inner one, and the sums of a block of $C$ stay in float32 in the
+workspace until the last block of $k$ (Section~\ref{sec:kblock}).
+This section follows the structure from the top down: the frame
+(Section~\ref{sec:frame}), the packing (Section~\ref{sec:pack}), the
+macro kernel \code{mgemm} (Section~\ref{sec:macro}), the micro kernel
+(Section~\ref{sec:kernel}), and then the details: edges, $\alpha$ and
+$\beta$, general strides, rounding and the mode switches.
+
+\subsection{The frame}
+\label{sec:frame}
+
+The frame is the function \code{gemm\_bf16}.  It runs through $C$ in
+blocks of \code{NC} $= 1024$ columns and, inside, \code{MC} $= 512$ rows,
+and for each block of $C$ through $k$ in blocks of \code{KC} $= 2048$.
+For each block of $k$ it packs the $k_c\times n_c$ block of $B$ into the
+buffer \code{Bp} and the $m_c\times k_c$ block of $A$ into the buffer
+\code{Ap}, and calls the macro kernel for the $m_c\times n_c$ block of
+$C$ (Figure~\ref{fig:blocking}).  The macro kernel adds the product of
+the two blocks to the float32 sums of the block of $C$; $C$ itself is
+written only after the last block of $k$ (Section~\ref{sec:kblock}).
+
+For $k \le$ \code{KC} there is one block of $k$.  Then the block of $B$
+is packed once per block of columns, before the loop over the blocks of
+rows, and used for all of them, as in BLIS.  For $k >$ \code{KC} the
+block of $B$ changes with the block of $k$ and is packed again for every
+block of rows, $\lceil m/\mathrm{MC}\rceil$ times instead of once.  That
+is one more copy of a value of $B$ per \code{MC} $= 512$ multiply-adds
+with it, about 0.2\,\%.
+
+The buffers are those of the \code{Workspace}: 2\,MiB for a block of $A$
+(\code{MC}$\cdot$\code{KC} bfloat16 values), 4\,MiB for a block of $B$
+(\code{KC}$\cdot$\code{NC}) and 2\,MiB for the float32 sums of a block of
+$C$ (\code{MC}$\cdot$\code{NC}).  Their sizes are fixed when the
+workspace is created and do not depend on $m$, $n$ and $k$; no call
+allocates memory.
+
+\begin{figure}[htb]
+\centering
+\begin{tikzpicture}[x=0.05cm,y=0.05cm]
+  \fill[cB!40] (0,10) rectangle (128,66);
+  \fill[cB] (0,38) rectangle (80,66);
+  \fill[cB!150] (32,38) rectangle (48,66);
+  \draw (0,10) rectangle (128,66);
+  \draw[thick] (0,38) rectangle (80,66);
+  \node[font=\small] at (16,52) {block};
+  \node[font=\scriptsize,rotate=90] at (40,52) {panel};
+  \draw[decorate,decoration={brace,amplitude=4pt}]
+    (-2,38) -- (-2,66) node[midway,left=5pt,font=\small] {$k_c \le \mathrm{KC}$};
+  \node[font=\small,anchor=west] at (130,38) {$B$, $k\times n$};
+  \fill[cA!40] (-66,0) rectangle (-10,-96);
+  \fill[cA] (-66,0) rectangle (-38,-64);
+  \fill[cA!150] (-66,-16) rectangle (-38,-32);
+  \draw (-66,0) rectangle (-10,-96);
+  \draw[thick] (-66,0) rectangle (-38,-64);
+  \node[font=\small] at (-52,-48) {block};
+  \node[font=\scriptsize] at (-52,-24) {panel};
+  \node[font=\small,anchor=east] at (-68,-48) {$A$, $m\times k$};
+  \fill[cC!40] (0,0) rectangle (128,-96);
+  \fill[cC] (0,0) rectangle (80,-64);
+  \foreach \x in {16,32,48,64} { \draw[gray] (\x,0) -- (\x,-64); }
+  \foreach \y in {-16,-32,-48} { \draw[gray] (0,\y) -- (80,\y); }
+  \fill[cZ] (32,-16) rectangle (48,-32);
+  \draw[thick] (32,-16) rectangle (48,-32);
+  \draw[thick] (0,0) rectangle (80,-64);
+  \draw (0,0) rectangle (128,-96);
+  \node[font=\scriptsize] at (40,-24) {tile};
+  \node[font=\small,anchor=west] at (130,-48) {$C$, $m\times n$};
+  \draw[decorate,decoration={brace,amplitude=4pt,mirror}]
+    (0,-98) -- (80,-98) node[midway,below=5pt,font=\small] {$n_c \le \mathrm{NC}$ columns};
+  \draw[decorate,decoration={brace,amplitude=4pt}]
+    (82,0) -- (82,-64) node[midway,right=5pt,font=\small,fill=cC!40,inner sep=1pt] {$m_c \le \mathrm{MC}$ rows};
+  \node[font=\small,fill=cC,inner sep=1pt] at (24,-56) {block of $C$};
+\end{tikzpicture}
+\caption{Blocking (not to scale).  A block of $B$ ($k_c\times n_c$) and
+a block of $A$ ($m_c\times k_c$) are packed into panels of 32 columns and
+32 rows.  A tile of $32\times 32$ elements of $C$ is computed from one
+panel of each, one block of $k$ after the other.}
+\label{fig:blocking}
+\end{figure}
+
+Two more things happen in the frame:
+\begin{itemize}
+\item The micro kernel moves columns of $C$ between memory and ZA, so it
+  wants $C$ with row stride 1 (column major).  If $C$ is closer to row
+  major ($|\mathit{incRowC}| > |\mathit{incColC}|$), the frame computes
+  $C^T = B^T A^T$ instead: the same call with $m$ and $n$, $A$ and $B$,
+  and the two strides of each matrix exchanged.  For the row-major
+  matrices of the benchmark this is the path taken.
+\item For $\alpha = 0$ or $k = 0$ there is no product; $C$ is only scaled
+  by $\beta$ (\code{gescal}).
+\end{itemize}
+
+\subsection{Packing}
+\label{sec:pack}
+
+The micro kernel needs, for each pair of steps $(\ell, \ell+1)$ of $k$,
+the 32 rows of its panel of $A$ as 32 pairs $[a(i,\ell), a(i,\ell+1)]$
+and the 32 columns of its panel of $B$ as 32 pairs
+$[b(\ell,j), b(\ell+1,j)]$: two vectors of 32 bfloat16 values each, the
+operands of the four \code{bfmopa} (Section~\ref{sec:bfmopa}).  A packed
+panel is exactly this, pair of $k$ after pair of $k$
+(Figure~\ref{fig:packed}): for $k_p = \lceil k/2\rceil$ pairs it has
+$64 k_p$ bfloat16 values, 128 bytes per pair.  An odd last $k$ is padded
+with a zero, and the rows of a panel of $A$ beyond $m$ (columns of $B$
+beyond $n$) are zero.  A packed block is its panels one after the other:
+panel $p$ of \code{Ap} starts at \code{Ap + p*64*kp}, that is, at
+\code{Ap + i*2*kp} for its first row $i = 32p$.
+
+\begin{figure}[htb]
+\centering
+\begin{tikzpicture}[x=0.62cm,y=0.5cm]
+  % a panel of A: rows 0..3 of 32, columns 0..5 of k
+  \foreach \i in {0,...,3} {
+    \foreach \l in {0,...,5} {
+      \pgfmathtruncatemacro{\pr}{mod(\l,2)}
+      \ifnum\pr=0 \fill[cA] (\l,-\i) rectangle (\l+1,-\i-1);
+      \else \fill[cA!50] (\l,-\i) rectangle (\l+1,-\i-1); \fi
+      \node[font=\scriptsize] at (\l+0.5,-\i-0.5) {$a_{\i\l}$};
+    }
+  }
+  \draw[step=1,gray!60] (0,0) grid (6,-4);
+  \foreach \l in {0,2,4} { \draw[thick] (\l,0) rectangle (\l+2,-4); }
+  \node[font=\scriptsize] at (3,-4.5) {$\vdots$};
+  \node[font=\scriptsize] at (6.5,-2) {$\cdots$};
+  \node[font=\scriptsize,anchor=south] at (1,0.1) {pair 0};
+  \node[font=\scriptsize,anchor=south] at (3,0.1) {pair 1};
+  \node[font=\scriptsize,anchor=south] at (5,0.1) {pair 2};
+  \node[font=\small,anchor=east,align=right] at (-0.3,-2)
+    {panel of $A$:\\rows $i = 0, \dots, 31$,\\columns $\ell = 0, \dots, k-1$};
+  % memory: pair 0
+  \foreach \i in {0,...,3} {
+    \fill[cA] (2*\i,-7) rectangle (2*\i+1,-8);
+    \fill[cA!50] (2*\i+1,-7) rectangle (2*\i+2,-8);
+    \node[font=\scriptsize] at (2*\i+0.5,-7.5) {$a_{\i 0}$};
+    \node[font=\scriptsize] at (2*\i+1.5,-7.5) {$a_{\i 1}$};
+  }
+  \draw[step=1,gray!60] (0,-7) grid (8,-8);
+  \draw[thick] (0,-7) rectangle (8,-8);
+  \node[font=\scriptsize] at (8.6,-7.5) {$\cdots$};
+  \node[font=\scriptsize,anchor=west] at (9.2,-7.5) {$a_{31,0}$, $a_{31,1}$};
+  \node[font=\small,anchor=east] at (-0.3,-7.5) {memory: pair 0};
+  \foreach \i in {0,...,3} {
+    \fill[cA] (2*\i,-9) rectangle (2*\i+1,-10);
+    \fill[cA!50] (2*\i+1,-9) rectangle (2*\i+2,-10);
+    \node[font=\scriptsize] at (2*\i+0.5,-9.5) {$a_{\i 2}$};
+    \node[font=\scriptsize] at (2*\i+1.5,-9.5) {$a_{\i 3}$};
+  }
+  \draw[step=1,gray!60] (0,-9) grid (8,-10);
+  \draw[thick] (0,-9) rectangle (8,-10);
+  \node[font=\scriptsize] at (8.6,-9.5) {$\cdots$};
+  \node[font=\small,anchor=east] at (-0.3,-9.5) {then pair 1};
+  \draw[decorate,decoration={brace,amplitude=3pt}]
+    (0,-6.8) -- (8,-6.8) node[midway,above=3pt,font=\scriptsize]
+    {64 values per pair: rows 0--15 (\code{z0}), then rows 16--31 (\code{z1})};
+\end{tikzpicture}
+\caption{A packed panel of $A$: per pair of columns $(\ell, \ell+1)$ the
+32 rows as pairs $[a(i,\ell), a(i,\ell+1)]$, 64 values, 128 bytes.  The
+first 32 values (rows 0--15) are one vector, the next 32 (rows 16--31)
+the second.  A panel of $B$ is the same with the columns $j$ of $B$ in
+the place of the rows $i$ of $A$.}
+\label{fig:packed}
+\end{figure}
+
+One function, \code{pack\_panel}, packs both kinds of panels: element
+$(r, \ell)$ of the panel is \code{X[r*incR + l*incL]}, with $r$ the row
+of $A$ (the column of $B$) and $\ell$ the index of $k$.  For $A$ that is
+$\mathit{incR} = \mathit{incRowA}$, $\mathit{incL} = \mathit{incColA}$,
+for $B$ $\mathit{incR} = \mathit{incColB}$, $\mathit{incL} =
+\mathit{incRowB}$.  It has three paths:
+
+\begin{description}
+\item[Pairs contiguous: transposed through ZA.]  If $\mathit{incL} = 1$
+  ($A$ row major, $B$ column major), the pair $[x(r,\ell), x(r,\ell+1)]$
+  is one 32-bit word in memory, and row $r$ of the panel is $k_p$
+  consecutive words.  The packed panel needs the words of the 32 rows for
+  one pair next to each other: a transposition of a $32\times k_p$
+  matrix of 32-bit words.  It is done with ZA as in the float32 packing
+  of ulmBLAS (Figure~\ref{fig:pack}): for 16 pairs at a time, the words
+  of row $r$ go into horizontal slice $r$ of the tile \code{za0.s} (rows
+  0--15) or \code{za1.s} (rows 16--31); vertical slice $c$ of both tiles
+  is then pair $c$ of the 32 rows, two vectors of the packed panel.  This
+  path needs a full panel (32 rows), an even $k$, an even
+  $\mathit{incR}$ and an address of $X$ that is a multiple of 4, so that
+  every pair is an aligned word.
+\item[Values of a $k$ contiguous: interleaved.]  If $\mathit{incR} = 1$
+  ($A$ column major, $B$ row major), the 32 values $x(0{:}31, \ell)$ are
+  consecutive.  Two such vectors, for $\ell$ and $\ell+1$, are interleaved
+  (\code{SIMD.interleave}): $[x(0,\ell), x(0,\ell+1), x(1,\ell), \dots]$ is
+  the packed pair.
+\item[Otherwise: element by element,] for partial panels and other
+  strides.
+\end{description}
+
+\begin{figure}[htb]
+\centering
+\begin{tikzpicture}[x=0.16cm,y=0.16cm]
+  % X: 32 rows x 16 words
+  \fill[cA!40] (0,0) rectangle (16,-32);
+  \draw[step=1,gray!50] (0,0) grid (16,-32);
+  \fill[cA] (0,-5) rectangle (16,-6);
+  \draw (0,0) rectangle (16,-32);
+  \draw[thick] (0,-16) -- (16,-16);
+  \node[font=\small,anchor=south] at (8,0.5) {$X$: 32 rows, 16 pairs (words)};
+  \node[font=\scriptsize,anchor=east] at (-0.3,-5.5) {row 5};
+  % ZA tiles
+  \foreach \q/\y in {0/0,1/-18} {
+    \fill[cZ] (24,\y) rectangle (40,\y-16);
+    \draw[step=1,gray!50] (24,\y) grid (40,\y-16);
+    \draw[thick] (24,\y) rectangle (40,\y-16);
+    \fill[cB!80] (31,\y) rectangle (32,\y-16);
+    \node[font=\scriptsize,anchor=west] at (40.5,\y-8) {\code{za\q.s}};
+  }
+  \fill[cA] (24,-5) rectangle (40,-6);
+  \fill[cB!60!cA] (31,-5) rectangle (32,-6);
+  \node[font=\scriptsize,anchor=south] at (31.5,0.3) {vertical slice 7};
+  \draw[-{Stealth}] (16.5,-8) -- (23.5,-8) node[midway,above,font=\scriptsize] {1.};
+  % packed
+  \fill[cB!80] (50,-10) rectangle (66,-11);
+  \fill[cB!80] (50,-11) rectangle (66,-12);
+  \draw (50,-10) rectangle (66,-11);
+  \draw (50,-11) rectangle (66,-12);
+  \node[font=\scriptsize,anchor=west] at (66.5,-10.5) {pair 7, rows 0--15};
+  \node[font=\scriptsize,anchor=west] at (66.5,-11.5) {pair 7, rows 16--31};
+  \node[font=\small,anchor=south] at (58,-9.5) {packed};
+  \draw[-{Stealth}] (44,-16) -- (49.5,-11.5) node[midway,below right,font=\scriptsize] {2.};
+\end{tikzpicture}
+\caption{Transposition through ZA in \code{PACK\_T}.  1.\ The 16 words
+of row $r$ of $X$ (16 pairs of $k$) go into horizontal slice $r$ of
+\code{za0.s} ($r < 16$) or of \code{za1.s} ($r - 16$).  2.\ Vertical slice
+$c$ of the two tiles holds pair $c$ of all 32 rows; stored one after the
+other they are 128 bytes of the packed panel.}
+\label{fig:pack}
+\end{figure}
+
+The transposition runs in streaming mode, the rest of the packing in
+normal mode (the interleaving uses NEON).  The transposition is therefore
+a streaming function of its own with its own ZA, \code{pack\_transpose}:
+its call switches into streaming mode and back, and the compiler switches
+ZA on and off in it, once per panel.  This is cheap compared with the work: a panel of $k =
+1000$ is $32\,000$ values, and it is used for all tiles of a row or a
+column of the block of $C$.
+
+\subsection{The macro kernel}
+\label{sec:macro}
+
+The macro kernel \code{mgemm} computes the $m_c\times n_c$ block of $C$
+from the packed blocks: for each panel of $B$ (32 columns, index $j$)
+and, inside, each panel of $A$ (32 rows, index $i$), one call of the
+micro kernel for the tile $C(i{:}i{+}31, j{:}j{+}31)$.  The panel of $B$
+is used for all tiles of a column of tiles, the panels of $A$ cycle
+through the whole block of $A$ once per panel of $B$.
+
+\code{mgemm} is a streaming function with its own ZA: everything it
+does, including the micro kernels, runs in streaming mode, and the
+compiler switches ZA on at its beginning and off at its end
+(Section~\ref{sec:streaming}).  So there is one pair of mode switches
+per block of $C$ and block of $k$, not per tile.  It also decides once for all tiles how
+$\alpha$ and $\beta$ are applied (the \emph{mode},
+Section~\ref{sec:moveC}) and which micro kernel is used: the one that
+moves $C$ directly for $\mathit{incRowC} = 1$, or the one with a buffer
+for general strides (Section~\ref{sec:strided}).  The argument
+\code{blocks} says whether the block of $k$ is the first (bit 0) and
+whether it is the last (bit 1); for all blocks but the last the micro
+kernels store the float32 sums of the tile into the workspace instead of
+writing $C$ (Section~\ref{sec:kblock}).
+
+\subsection{The micro kernel: a $32\times 32$ tile in ZA}
+\label{sec:kernel}
+
+$C \mathrel{+}= AB$ can be written as a sum of outer products, here of
+pairs of them:
+\[
+  C \mathrel{+}= \sum_{p=0}^{k_p-1}
+    \bigl( A(:,2p)\, B(2p,:) + A(:,2p{+}1)\, B(2p{+}1,:) \bigr).
+\]
+The micro kernel computes one tile of $32\times 32$ elements of $C$.  The
+tile lives in ZA during the whole loop over the block of $k$.  In each
+step $p$ it
+loads the pair $p$ of the panel of $A$ (two vectors: rows 0--15 in
+\code{z0}, rows 16--31 in \code{z1}) and of the panel of $B$ (columns
+0--15 in \code{z2}, columns 16--31 in \code{z3}) and issues four
+\code{bfmopa}, one per combination, into the four ZA tiles
+(Figure~\ref{fig:tile}):
+\begin{lstlisting}[style=asm,numbers=none]
+bfmopa za0.s, p1/m, p1/m, z2.h, z0.h    // columns  0..15 x rows  0..15
+bfmopa za1.s, p1/m, p1/m, z2.h, z1.h    // columns  0..15 x rows 16..31
+bfmopa za2.s, p1/m, p1/m, z3.h, z0.h    // columns 16..31 x rows  0..15
+bfmopa za3.s, p1/m, p1/m, z3.h, z1.h    // columns 16..31 x rows 16..31
+\end{lstlisting}
+These are four independent outer products, exactly what the matrix unit
+needs (Table~\ref{tab:peak}), with $4\cdot 512 = 2048$ multiply-adds for
+4 vector loads (256 bytes).
+
+\begin{figure}[htb]
+\centering
+\begin{tikzpicture}[x=0.17cm,y=0.17cm]
+  \fill[cB] (0,2) rectangle (16,6);  \draw (0,2) rectangle (16,6);
+  \fill[cB] (16,2) rectangle (32,6); \draw (16,2) rectangle (32,6);
+  \node[font=\scriptsize,align=center] at (8,4) {\code{z2}\\columns 0--15};
+  \node[font=\scriptsize,align=center] at (24,4) {\code{z3}\\columns 16--31};
+  \node[anchor=south,font=\small] at (16,6.3) {pair $p$ of the panel of $B$};
+  \fill[cA] (-12,0) rectangle (-2,-16); \draw (-12,0) rectangle (-2,-16);
+  \fill[cA] (-12,-16) rectangle (-2,-32); \draw (-12,-16) rectangle (-2,-32);
+  \node[font=\scriptsize,align=center] at (-7,-8) {\code{z0}\\rows\\0--15};
+  \node[font=\scriptsize,align=center] at (-7,-24) {\code{z1}\\rows\\16--31};
+  \node[anchor=east,font=\small,align=right] at (-13,-16)
+    {pair $p$ of\\the panel of $A$};
+  \foreach \g in {0,1} {
+    \foreach \i in {0,1} {
+      \pgfmathtruncatemacro{\t}{\i+2*\g}
+      \fill[cZ] (16*\g,-16*\i) rectangle (16*\g+16,-16*\i-16);
+      \draw (16*\g,-16*\i) rectangle (16*\g+16,-16*\i-16);
+      \node[font=\small] at (16*\g+8,-16*\i-8) {\code{za\t.s}};
+    }
+  }
+  \draw[thick] (0,0) rectangle (32,-32);
+  \draw[decorate,decoration={brace,amplitude=4pt,mirror}]
+    (0,-33) -- (32,-33) node[midway,below=5pt,font=\small] {32 columns of $C$};
+  \draw[decorate,decoration={brace,amplitude=4pt}]
+    (33,0) -- (33,-32) node[midway,right=5pt,font=\small,align=left]
+    {32 rows of $C$\\[3pt]
+     \code{za}$t$ holds the rows\\
+     $16\,(t \bmod 2), \dots, {+}15$\\
+     of the columns\\
+     $16\,\lfloor t/2\rfloor, \dots, {+}15$,\\
+     transposed};
+\end{tikzpicture}
+\caption{A $32\times 32$ tile of $C$ in the four ZA tiles.  One step $p$
+loads 2 vectors of $A$ and 2 of $B$ and issues 4 outer products.}
+\label{fig:tile}
+\end{figure}
+
+\subsubsection*{The orientation}
+
+\code{bfmopa za}$t$\code{.s, p1/m, p1/m, z}$n$\code{.h, z}$m$\code{.h}
+adds pair $i$ of the first vector times pair $j$ of the second to element
+$[i][j]$ of the tile.  The kernel passes the vector of $B$ first.  So
+element $[i][j]$ of \code{za0} is $C(j, i)$: \textbf{each ZA tile holds
+its $16\times 16$ block of $C$ transposed},
+\[
+  \mathtt{za}t[c][r] \;\widehat{=}\;
+  C\bigl(16\,(t \bmod 2) + r,\; 16\,\lfloor t/2\rfloor + c\bigr).
+\]
+Hence \textbf{horizontal slice $c$ of a ZA tile is a piece of a column of
+$C$}: slice $c$ of \code{za0} and slice $c$ of \code{za1} together are
+the 32 rows of column $c$ of the tile, and slice $c$ of \code{za2} and
+\code{za3} those of column $16 + c$.  A column of the tile is 32
+consecutive bfloat16 values in memory (64 bytes, one vector) when $C$ is
+column major, and the kernel moves $C$ between memory and ZA column by
+column, with horizontal slices.  This is the same choice as in the
+float64 kernel of ulmBLAS; horizontal slices are the faster ones on the
+M5 (measured there with \code{slicebench.cc}).
+
+\subsection{Edges}
+\label{sec:edges}
+
+A tile at the lower or right border of $C$ can have fewer than 32 rows or
+columns, $m_r < 32$ rows and $n_r < 32$ columns.  The kernel handles this
+without separate code:
+\begin{itemize}
+\item \textbf{Missing rows:} the packed panel of $A$ has zeros in the
+  rows beyond $m_r$, so the outer products add zeros there.  The loads
+  and stores of $C$ use the predicate \code{p2} with the first $m_r$
+  lanes of 16 bits active (\code{whilelt p2.h, xzr, mr}): a column of $C$
+  is one vector of 32 bfloat16 values, so \emph{one} predicate covers
+  all rows of the tile, including the ones of \code{za1} and \code{za3}.
+  Nothing outside $C$ is read or written.
+\item \textbf{Missing columns:} the packed panel of $B$ has zeros in the
+  columns beyond $n_r$.  The loops that move $C$ run over the first
+  $\min(n_r, 16)$ slices of \code{za0}/\code{za1} and the first
+  $\max(n_r - 16, 0)$ slices of \code{za2}/\code{za3}; the other slices
+  are never stored.
+\end{itemize}
+The outer products always run with all lanes active: on the zeros of the
+padding they cost the same as on data, but a tile at the border is rare.
+
+\subsection{Moving $C$: $\alpha$, $\beta$ and the conversion}
+\label{sec:moveC}
+
+$C$ is bfloat16 in memory and float32 in ZA.  A column of the tile is one
+vector of 32 bfloat16 values in memory and two slices of 16 float32
+values in ZA.  The two directions:
+\begin{description}
+\item[Widening, memory to ZA.]  \code{ld1h} loads the column into
+  \code{z8} (predicate \code{p2}).  \code{zip1 z4.h, z31.h, z8.h}
+  interleaves the first 16 values with zeros from \code{z31}:
+  $[0, c_0, 0, c_1, \dots]$ as 16-bit elements.  Read as 32-bit elements
+  (in little-endian order the first of two 16-bit halves is the lower
+  one) these are the 16 float32 values $c_0, \dots, c_{15}$, each with 16
+  zero bits below its bfloat16 bits (Section~\ref{sec:bf16}).
+  \code{zip2} does the same with the values 16--31.  \code{mova} copies
+  the two vectors into the horizontal slices of the two ZA tiles.
+\item[Narrowing, ZA to memory.]  \code{mova} copies the two slices into
+  \code{z4} and \code{z5}, \code{bfcvt z8.h, \{z4.s-z5.s\}} (SME2) converts
+  the 32 float32 values of the two vectors into 32 bfloat16 values in one
+  vector, rounded to nearest with ties to even, and \code{st1h} stores
+  the first $m_r$ of them.
+\end{description}
+
+\begin{figure}[htb]
+\centering
+\begin{tikzpicture}[x=0.36cm,y=0.5cm,font=\scriptsize]
+  % z8: 32 halves (show 8)
+  \foreach \i in {0,...,7} {
+    \fill[cC] (\i,0) rectangle (\i+1,1);
+    \node at (\i+0.5,0.5) {$c_{\i}$};
+  }
+  \draw[step=1,gray!60] (0,0) grid (8,1);
+  \node at (8.6,0.5) {\dots};
+  \node[anchor=east,font=\small] at (-0.3,0.5) {\code{z8.h}};
+  % z4 after zip1
+  \foreach \i in {0,...,3} {
+    \fill[gray!20] (4*\i,-2) rectangle (4*\i+2,-1);
+    \fill[cC] (4*\i+2,-2) rectangle (4*\i+4,-1);
+    \node at (4*\i+1,-1.5) {0};
+    \node at (4*\i+3,-1.5) {$c_{\i}$};
+    \draw[thick] (4*\i,-2) rectangle (4*\i+4,-1);
+  }
+  \node at (16.6,-1.5) {\dots};
+  \node[anchor=east,font=\small] at (-0.3,-1.5) {\code{z4} after \code{zip1}};
+  \node[anchor=west,align=left,font=\small] at (17.5,-1.5)
+    {16 float32 values\\$c_0, \dots, c_{15}$, exact};
+  \foreach \i in {0,...,3} {
+    \draw[-{Stealth},gray] (\i+0.5,-0.05) -- (4*\i+3,-0.95);
+  }
+\end{tikzpicture}
+\caption{Widening: \code{zip1} interleaves the bfloat16 values with
+zeros, which makes each pair of 16-bit elements one float32 value with
+16 zero bits below the bfloat16 bits (the lower half of a 32-bit element
+is its first 16-bit element).}
+\label{fig:zip}
+\end{figure}
+
+How $\alpha$ and $\beta$ are applied is decided once per call of the
+macro kernel and passed to the micro kernel as the \emph{mode}, as in the
+SME2 kernels of ulmBLAS:
+\begin{center}
+\begin{tabular}{clll}
+\toprule
+mode & case & before the $k$ loop & after the $k$ loop \\
+\midrule
+0 & $\alpha = 1$, $\beta = 0$ & ZA $= 0$ & store ZA \\
+1 & $\alpha = 1$, $\beta = 1$ & ZA $= C$ & store ZA \\
+2 & $\beta = 0$ & ZA $= 0$ & store $\alpha\cdot$ZA ($C$ not read) \\
+3 & otherwise & ZA $= 0$ & store $\alpha\cdot$ZA $+ \beta C$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+With several blocks of $k$, ``before the $k$ loop'' belongs to the
+first block and ``after the $k$ loop'' to the last one
+(Section~\ref{sec:kblock}).  The two common cases need no arithmetic on
+$C$ at all; in mode 1 the
+outer products add $AB$ directly to $C$ in ZA.  In modes 2 and 3 the two
+float32 vectors of a column are multiplied by $\alpha$ (\code{fmul}
+with the vector \code{z30} that holds $\alpha$ in every lane), and in
+mode 3 the old column of $C$ is loaded, widened, and added with the
+factor $\beta$ (\code{fmla} with \code{z29}).  All of this happens on
+float32 values before the single rounding by \code{bfcvt}.  For $\beta =
+0$ the old $C$ is never read.  A NaN in $\alpha$ or $\beta$ is neither 0
+nor 1 and takes mode 3, so it propagates as it should.
+
+$\alpha$ and $\beta$ reach the assembly as integers: the 32 bits of the
+float32 value (\code{bitcast[DType.uint32](alpha)}) in a general-purpose
+register, from which \code{dup z30.s, w16} fills every lane of a vector.
+So no floating-point register crosses between Mojo and assembly.
+
+\subsection{General strides}
+\label{sec:strided}
+
+If $C$ has a row stride other than 1 (after the transposition in the
+frame: neither row nor column stride is 1), a column of the tile is not
+contiguous, and the slices cannot be loaded or stored directly.  For
+this case the macro kernel uses a second micro kernel, \code{KERNEL\_T}:
+the same $k$ loop, ZA from zero or from the sums in the workspace as in
+\code{KERNEL}, but ZA always stored to the workspace, to the place $W$ of
+the tile (Section~\ref{sec:kblock}).  After the last block of $k$ the
+Mojo function \code{update\_strided} computes $C \leftarrow \beta C +
+\alpha W$ element by element for the $m_r\times n_r$ elements that
+exist.  This is ulmBLAS's \code{update\_strided}; the path is used only
+for general strides, where speed is not the goal.
+
+\subsection{Rounding and blocks of $k$}
+\label{sec:kblock}
+
+BLIS and ulmBLAS add the product of each block of $k$ to $C$: the micro
+kernel loads the tile of $C$, adds the product of one block of $k$, and
+stores the tile.  For $C$ in bfloat16 that would round $C$ to bfloat16
+after every block of $k$, and the result would depend on \code{KC}.  The
+first version of this kernel did that, and the test with $k = 4100$
+failed its tolerance.  The second version did not block $k$ and made the
+blocks of $A$ and $B$ smaller for large $k$ instead; then the workspace
+grew with $k$, without bound for $k > \mathrm{MC}\cdot\mathrm{KC} /
+\mathrm{MR} = 32768$, where a block of $A$ cannot get smaller than one
+panel.
+
+\code{gemm\_bf16} blocks $k$ and keeps the sums of the tiles between the
+blocks of $k$ in float32.  The workspace has a buffer of
+\code{MC}$\cdot$\code{NC} float32 values, the sums of one block of $C$:
+4096 bytes per tile, the tiles one after the other, the tile in the rows
+$i$ and the columns $j$ of the block at $(i/32 + 16\,j/32)\cdot 1024$
+values.  This place $W$ of the tile is an operand of the micro kernel,
+together with the two bits of \code{blocks}:
+\begin{center}
+\small
+\begin{tabular}{lll}
+\toprule
+block of $k$ & before the $k$ loop & after the $k$ loop \\
+\midrule
+first and last ($k \le$ \code{KC}) & ZA $= 0$ or $C$ (mode) & ZA to $C$ (mode) \\
+first, not last & ZA $= 0$ or $C$ (mode) & ZA to $W$ \\
+neither & ZA from $W$ & ZA to $W$ \\
+last, not first & ZA from $W$ & ZA to $C$ (mode) \\
+\bottomrule
+\end{tabular}
+\end{center}
+So a tile of $C$ is read at most once (in mode 1 at the beginning, in
+mode 3 at the end) and written once, and it is rounded to bfloat16 once,
+whatever $k$ is.  For $k \le$ \code{KC} the buffer is not touched.  That
+is also what MAX does: it sums in float32 and rounds the result.
+
+Moving all of ZA to and from memory needs no knowledge of the tiles.
+\code{str za[w12, 0], [x13]} stores vector \code{w12} of the ZA array, 64
+bytes, and \code{ldr} loads it; the 64 vectors are all of ZA.  For the
+32-bit tiles, vector $4s + t$ of the ZA array is horizontal slice $s$ of
+\code{za}$t$, that is, the rows $16\,(t \bmod 2), \dots, {+}15$ of the
+column $16\,\lfloor t/2\rfloor + s$ of the tile
+(Section~\ref{sec:kernel}).  In $W$, column $j$ of the tile is therefore
+32 consecutive float32 values at $64\,(j \bmod 16) + 32\,\lfloor
+j/16\rfloor$.  Only \code{update\_strided} reads $W$ element by element
+and needs this; the micro kernels store and load the vectors in the same
+order.
+
+This is why the loop over the blocks of $k$ is the inner one in the
+frame: the buffer then needs to hold only the sums of one block of $C$.
+The price is the repeated packing of $B$ (Section~\ref{sec:frame}) and,
+per tile and block of $k$, 64 vector stores and 64 loads against 1024
+steps of the $k$ loop.
+
+\subsection{Floating-point status and the mode switches}
+\label{sec:fpsr}
+
+The ulmBLAS document found that entering and leaving streaming mode sets
+all cumulative exception flags of FPSR (the architecture prescribes this
+reset), so that a caller that tests the flags after a call (NumPy does)
+sees exceptions that did not occur.  \code{gemm\_bf16} therefore reads
+FPSR before the first packing and writes it back at the end, both in
+normal mode (\code{fpsr\_get}, \code{fpsr\_set}).  Flags that the
+computation itself would raise are not reported; the outer products
+raise none.
+
+The call of the streaming function \code{mgemm} from \code{gemm\_bf16}
+shows what the compiler does at a mode switch.  The disassembly of the
+first program contains:
+\begin{lstlisting}[style=asm,numbers=none]
+    stp     x8, x27, [sp]          // arguments 9 and 10: blocks, Wp
+    str     s0, [sp, #0x230]       // alpha and beta to the stack
+    str     s1, [sp, #0x238]
+    smstart sm                     // into streaming mode
+    ldr     x1, [sp, #0x220]       // the arguments into x0..x7, s0, s1
+    mov     x2, x23
+    ldr     s0, [sp, #0x230]       // alpha and beta back from the stack
+    ...
+    ldr     s1, [sp, #0x238]
+    ...
+    bl      mgemm
+    ...
+    smstop  sm                     // back to normal mode
+\end{lstlisting}
+Because \code{smstart} clears the vector registers, the compiler keeps
+$\alpha$ and $\beta$ on the stack across the switch.  \code{mgemm} has 10
+integer and pointer arguments and 2 floating-point ones; the first 8
+integer and pointer arguments go in \code{x0}--\code{x7}, the other two
+on the stack, the floating-point ones in \code{s0} and \code{s1}.  Once
+per block of $C$ and block of $k$ this costs nothing measurable.
+
+%======================================================================
+\section{The functions in detail}
+\label{sec:functions}
+
+The source file has the following parts, from the bottom of the call tree
+to the top; they are described in this order, which is also their order
+in the file:
+
+\begin{center}
+\small
+\begin{tabular}{lll}
+\toprule
+function & mode & purpose \\
+\midrule
+\code{CLOBBERS}, \code{fpsr\_get}, \code{fpsr\_set} & normal & helpers for the assembly \\
+\code{PACK\_T}, \code{pack\_transpose} & streaming & a panel transposed through ZA \\
+\code{pack\_panel}, \code{pack\_A}, \code{pack\_B} & normal & packing \\
+\code{KERNEL}, \code{ukernel} & streaming & one tile of $C$, the computation \\
+\code{KERNEL\_T}, \code{ukernel\_t}, \code{update\_strided} & streaming & one tile for general strides \\
+\code{kernel\_mode}, \code{mgemm} & streaming & the macro kernel \\
+\code{Workspace}, \code{gescal}, \code{gemm\_bf16} & normal & the frame \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The assembly is in string constants (\code{PACK\_T}, \code{KERNEL},
+\code{KERNEL\_T}), each followed by a small Mojo function that inserts it
+with \code{inlined\_assembly}.  The comment above each string lists its
+operands \code{\$0}, \code{\$1}, \dots
+
+\subsection{Imports, types and block sizes}
+
+\src{23}{35}
+
+\code{ceildiv(a, b)} is $\lceil a/b\rceil$, \code{bitcast} reinterprets
+the bits of a value, \code{inlined\_assembly} is the inline assembly of
+Section~\ref{sec:asm} (the underscore in \code{\_assembly} marks a module
+that is not part of the documented interface of the standard library).
+\code{bf16} is a short name for the element type, \code{PtrB} and
+\code{PtrF} are the plain pointers to bfloat16 and float32 values
+(Section~\ref{sec:pointers}).  \code{MR} and \code{NR} are the size of a
+tile of $C$, \code{MC}, \code{NC} and \code{KC} the size of the blocks of
+$A$, $B$ and $C$ (Section~\ref{sec:frame}); \code{KC} must be even, so
+that only the last block of $k$ can have an odd number of values.
+
+\subsection{The helpers for the assembly}
+\label{sec:fn-helpers}
+
+\src{42}{73}
+
+\begin{description}
+\item[Lines 48--58.]  \code{CLOBBERS} is appended to the constraints of
+  every assembly block: the scratch registers \code{x9}--\code{x17}, memory
+  and the condition flags, the 32 vector registers (named by their NEON
+  parts \code{v0}--\code{v31}, the lower 128 bits of \code{z0}--\code{z31}),
+  the 16 predicate registers, \code{ffr} (the
+  first-fault register of SVE) and \code{fpmr} (the floating-point mode
+  register of the 8-bit floating-point formats).  The list is longer than
+  any single block needs; at the places where the blocks are inlined the
+  compiler has no vector values to keep, so this costs nothing.
+  \code{\~{}\{za\}} at the end tells the compiler that the block uses ZA,
+  so that a function with \code{llvm.arm\_new\_za} gets its ZA switched
+  on and off, with the lazy save of a caller's ZA content
+  (Section~\ref{sec:streaming}).
+\item[Lines 64--73.]  \code{mrs} reads a system register into a
+  general-purpose register, \code{msr} writes one.  \code{fpsr\_set} has
+  \code{\~{}\{memory\}} so that the compiler does not move it before the
+  stores of the computation.
+\end{description}
+
+\subsection{\code{PACK\_T} and \code{pack\_transpose}: transposition through ZA}
+
+\src{80}{139}
+
+The block implements Figure~\ref{fig:pack}.  \code{\$0} is the number
+$k_p$ of pairs (words) per row, \code{\$1} the first row of the panel in
+$X$, \code{\$2} the distance of two rows in bytes, \code{\$3} the packed
+panel.
+
+\begin{description}
+\item[Lines 92--96.]  \code{zero \{za\}} clears all of ZA.  \code{x9} points to the first word
+  of the current group of 16 pairs in row 0, \code{x10} is the write
+  position, \code{x11} counts the pairs done.
+\item[Lines 97--107.]  One group of up to 16 pairs.  \code{p1} activates
+  as many 32-bit lanes as pairs are left (at most 16), \code{x16} is the
+  same number as an integer.  \code{x14} and \code{x15} point to row $r$
+  and row $r + 16$ of the group ($16\cdot$\code{\$2} bytes further:
+  \code{lsl \#4} shifts left by 4).
+\item[Lines 108--115.]  For $r = 0, \dots, 15$ (\code{w13}): load the up
+  to 16 words of row $r$ into horizontal slice $r$ of \code{za0.s} and
+  those of row $r + 16$ into slice $r$ of \code{za1.s}.  Inactive lanes
+  (beyond the last pair) are not read and become zero.
+\item[Lines 116--124.]  For each of the \code{x16} pairs $c$: store
+  vertical slice $c$ of \code{za0.s} (pair $c$ of rows 0--15, 64 bytes) and
+  of \code{za1.s} (rows 16--31) one after the other: 128 bytes of the
+  packed panel.  The comparison uses \code{x13}, the 64-bit register of
+  which \code{w13} is the lower half; writing \code{w13} clears the upper
+  half, so both hold the same number.
+\item[Lines 125--128.]  The next 16 pairs are 64 bytes further in every
+  row.
+\end{description}
+
+\code{pack\_transpose} passes the row stride in bytes (\code{incR * 2}).
+It is a streaming function with its own ZA and is never inlined: it is
+called from the packing functions, which run in normal mode, so its call
+switches the mode, and the compiler switches ZA on and off in it
+(Section~\ref{sec:streaming}).
+
+\subsection{\code{pack\_panel}, \code{pack\_A}, \code{pack\_B}}
+
+\src{142}{174}
+
+\begin{description}
+\item[Lines 146--151.]  The transposition through ZA for a full panel
+  with contiguous pairs (Section~\ref{sec:pack}).  \code{Int(X) \% 4 == 0}
+  tests that the address of $X$ is a multiple of 4, so that the pairs are
+  aligned 32-bit words (in a row-major $A$ with an odd column offset they
+  would not be).
+\item[Lines 152--161.]  The values of one $k$ are contiguous.
+  \code{X.unsafe\_load[width=32](l * incL)} loads the 32 values
+  $x(0{:}31, \ell)$ as one \code{SIMD[bf16, 32]}, the next line those of
+  $\ell + 1$ (zero for an odd last $k$), and \code{a.interleave(b)} is the
+  vector of 64 values $[a_0, b_0, a_1, b_1, \dots]$, stored at the 64
+  values of pair \code{l2}.  The compiler turns this into NEON loads,
+  \code{zip1}/\code{zip2} and stores.
+\item[Lines 163--174.]  Element by element, with zeros for the rows
+  beyond \code{rows} and for an odd last $k$.
+\end{description}
+
+\src{177}{194}
+
+\code{pack\_A} cuts the $m_c\times k_c$ block of $A$ into panels of 32
+rows and \code{pack\_B} the $k_c\times n_c$ block of $B$ into panels of
+32 columns.  The last panel may have fewer rows (columns); \code{pack\_panel}
+fills it up with zeros.  For $B$ the roles of the strides are exchanged:
+a ``row'' of the panel is a column of $B$ (\code{incR} $=$
+\code{incColB}).
+
+\subsection{\code{KERNEL} and \code{ukernel}: the computational core}
+\label{sec:fn-kernel}
+
+\code{KERNEL} computes one tile as described in
+Sections~\ref{sec:kernel}--\ref{sec:moveC} and~\ref{sec:kblock}.  It
+assumes streaming mode and ZA switched on (the compiler does that for
+\code{mgemm}, into which it is inlined) and does not switch.  It has six parts: the setup, loading $C$ (first block
+of $k$, mode 1 only) or loading the sums from $W$ (not the first block),
+the loop over $k$, storing the sums to $W$ (not the last block) or
+storing $C$ (last block).
+
+\subsubsection*{The setup}
+
+\src{201}{235}
+
+\begin{description}
+\item[Lines 219--222.]  The predicates: \code{p0} all 32-bit lanes (for
+  \code{mova}, \code{fmla}), \code{p1} all 16-bit lanes (for
+  \code{bfmopa}, Figure~\ref{fig:pred-bits}), \code{pn8} all elements as a
+  counter (for the two-vector loads), \code{p2} the first $m_r$ 16-bit
+  lanes (for the loads and stores of $C$).
+\item[Lines 223--227.]  \code{\$7} and \code{\$8} are the bits of
+  $\alpha$ and $\beta$; \code{dup z30.s, w16} copies the lower 32 bits of
+  \code{x16} into all 16 lanes of \code{z30}.  These are the bits of the
+  float32 value, so \code{z30} holds $\alpha$ in every lane, \code{z29}
+  $\beta$.  \code{z31} is zero (\code{mov z31.h, \#0}), the other operand
+  of the widening \code{zip}.
+\item[Lines 228--231.]  \code{x15} $= \min(n_r, 16)$ columns in
+  \code{za0}/\code{za1}, \code{x17} $= n_r - $ \code{x15} columns in
+  \code{za2}/\code{za3}.  \code{csel x15, \$6, x15, lt} selects \code{\$6}
+  if the comparison before found ``less than'', else \code{x15}.
+\item[Lines 232--235.]  \code{tbz \$10, \#0, 15f} tests bit 0 of
+  \code{\$10}: if it is zero, this is not the first block of $k$, and the
+  code continues at label 15, which loads ZA from $W$.  In the first
+  block ZA is cleared; for every mode but 1 it starts at zero, and the
+  code jumps to the $k$ loop at label 20.
+\end{description}
+
+\subsubsection*{Loading $C$ (first block of $k$, mode 1)}
+
+\src{236}{262}
+
+Column $c$ of $C$ is at \code{\$3 + c*ldC} (\code{\$4} is $\mathit{ldC}$
+in bytes).  For the columns $c < $ \code{x15} (label 11): load the 32
+values with the row predicate \code{p2}, widen them with \code{zip1} and
+\code{zip2} into two vectors of 16 float32 values, and copy these into
+horizontal slice $c$ (\code{w12}) of \code{za0} and \code{za1}.  The
+second loop (label 13) does the same for the columns $16 + c$ into
+\code{za2} and \code{za3}; \code{add x13, \$3, \$4, lsl \#4} is the
+address of column 16.  The counters are compared as 64-bit registers
+(\code{x12}) and used as slice index in their 32-bit form (\code{w12}),
+which is what the slice instructions require.  The loop ends with a
+jump to label 20, past the next part.
+
+\subsubsection*{Loading the sums (not the first block of $k$)}
+
+\src{263}{271}
+
+The 64 vectors of the ZA array from $W$ (\code{\$11}), 64 bytes each
+(Section~\ref{sec:kblock}).  \code{ldr za[w12, 0], [x13]} loads vector
+\code{w12} of the ZA array, whatever tiles it belongs to; all lanes are
+loaded, also those of the rows and columns beyond $m_r$ and $n_r$, which
+hold zeros from the padding of the panels.
+
+\subsubsection*{The loop over $k$}
+
+\src{272}{286}
+
+This is the whole computation: per pair of $k$ two loads of two vectors
+each and four outer products (Section~\ref{sec:kernel}).
+\code{ld1h \{z0.h-z1.h\}, pn8/z, [x9]} loads 64 consecutive bfloat16
+values into \code{z0} and \code{z1}; with the counter \code{pn8} all are
+active.  Both panels advance by 128 bytes per pair.  \code{subs}
+subtracts and sets the flags, \code{b.ne} jumps back while the counter is
+not zero.  The loop has 10 instructions for 2048 multiply-adds: 2 loads
+(of two vectors each), 4 outer products, 4 for the loop.
+
+\subsubsection*{Storing the sums (not the last block of $k$)}
+
+\src{287}{296}
+
+\code{tbnz \$10, \#1, 30f} jumps to the storing of $C$ at label 30 if bit
+1 of \code{\$10} is set, that is, in the last block of $k$.  Otherwise
+all 64 vectors of the ZA array go to $W$, the mirror image of the loading
+above, and the kernel ends (\code{b 39f}).  $C$ is neither read nor
+written; $\alpha$, $\beta$ and the mode wait for the last block.
+
+\subsubsection*{Storing $C$ (last block of $k$)}
+
+\src{297}{347}
+
+For each column $c < $ \code{x15} (label 31): copy horizontal slice $c$
+of \code{za0} and \code{za1} into \code{z4} and \code{z5} (rows 0--15 and
+16--31 of the column, float32).  For mode 0 and 1 the code jumps
+directly to label 34.  For modes 2 and 3 both vectors are multiplied by
+$\alpha$ (\code{fmul} lane by lane with \code{z30}); for mode 3 the old
+column is loaded, widened into \code{z6} and \code{z7}, and $\beta$ times
+it is added (\code{fmla z4.s, p0/m, z6.s, z29.s}: $z_4 \leftarrow z_4 +
+z_6\cdot z_{29}$, fused).  At label 34 \code{bfcvt} rounds the two
+vectors of float32 to one vector of 32 bfloat16 values, and \code{st1h}
+stores its first $m_r$ values into the column.  The second loop (labels
+33 and 35) does the same for the columns $16 + c$ from \code{za2} and
+\code{za3}.  Label 39 is the end.
+
+The test of the mode is inside the loop over the columns, two
+comparisons and branches per column.  They are predicted perfectly
+(the mode does not change within a call), but for very small $k$ they
+are a noticeable part of the work; Section~\ref{sec:summary} mentions
+this.
+
+\subsubsection*{The wrapper}
+
+\src{351}{357}
+
+Twelve operands, all in general-purpose registers (\code{"r,"} twelve
+times), plus the clobbers.  The leading dimension is passed in bytes,
+$\alpha$ and $\beta$ as the integers of their bits.  Together with the
+nine scratch registers of \code{CLOBBERS} the block needs 21
+general-purpose registers at the same time, which still leaves the
+compiler enough for its own values.
+
+\subsection{\code{KERNEL\_T}, \code{ukernel\_t}, \code{update\_strided}: general strides}
+
+\src{360}{426}
+
+\begin{description}
+\item[Lines 366--379.]  The predicates and ZA: cleared, and in every
+  block of $k$ but the first (\code{tbnz \$4, \#0, 1f} skips this in the
+  first) loaded from $W$ (\code{\$3}) as in \code{KERNEL}.
+\item[Lines 380--393.]  The same loop over $k$ as in \code{KERNEL}.
+\item[Lines 394--401.]  All of ZA to $W$, in every block of $k$.
+\item[Lines 412--426.]  \code{update\_strided}: $C(i,j) \leftarrow
+  \alpha W(i,j) + \beta C(i,j)$ for the $m_r\times n_r$ elements of $C$,
+  in float32, rounded once by \code{.cast[bf16]()}; for $\beta = 0$ the
+  old value is not read.  \code{w} points to column \code{j} of the tile
+  in $W$ (Section~\ref{sec:kblock}), \code{cij[]} is the element the
+  pointer \code{cij} points to.
+\end{description}
+
+\subsection{\code{kernel\_mode} and \code{mgemm}: the macro kernel}
+
+\src{434}{478}
+
+\begin{description}
+\item[Lines 434--443.]  The mode of Section~\ref{sec:moveC}.  A
+  comparison with NaN is false, so a NaN in $\alpha$ or $\beta$ ends in
+  mode 3.
+\item[Lines 452--453.]  \code{mgemm} is a streaming function with its
+  own ZA and is never inlined: the mode switch happens once, at its call
+  (Section~\ref{sec:fpsr}), and the compiler switches ZA on at its
+  beginning and off at its end (Section~\ref{sec:streaming}).
+\item[Lines 458--478.]  The loops over the tiles of the block: the
+  columns in steps of 32 (\code{j}), inside the rows in steps of 32
+  (\code{i}).  The tile at the right or lower border has $n_r$, $m_r <
+  32$.  The panels start at \code{Ap + i*2*kp} and \code{Bp + j*2*kp}
+  (Section~\ref{sec:pack}), the sums of the tile at \code{W}, 1024 values
+  per tile, \code{MC/MR} $= 16$ tiles per column of tiles
+  (Section~\ref{sec:kblock}).  For general strides $C$ is updated from
+  \code{W} only after the last block of $k$ (\code{blocks \& 2}).
+\end{description}
+
+Mojo compiles the scalar code of \code{mgemm} (the loops, the address
+computations, \code{update\_strided}) for streaming mode, where it may
+not use NEON; scalar floating-point instructions are allowed there
+(Table~\ref{tab:modes}).
+
+\subsection{\code{Workspace} and \code{gescal}}
+
+\src{486}{520}
+
+\code{Workspace} owns the three buffers: the packed blocks of $A$ and
+$B$ and the float32 sums of a block of $C$, 8\,MiB together.
+\code{\_\_init\_\_} allocates them with their final sizes, and nothing
+changes them afterwards.  \code{ptr\_A}, \code{ptr\_B} and \code{ptr\_C}
+return plain pointers to the buffers; they stay valid as long as the
+workspace lives.  \code{gescal} scales $C$ by $\beta$; for $\beta = 0$
+it writes zeros without reading $C$.
+
+\subsection{\code{gemm\_bf16}: the frame}
+
+\src{523}{578}
+
+\begin{description}
+\item[Lines 534--537.]  $C$ closer to row major: compute $C^T = B^T A^T$
+  with the roles of $m$ and $n$, $A$ and $B$, and the two strides of each
+  matrix exchanged (Section~\ref{sec:frame}).  The recursive call takes
+  the other branch, because the strides of $C$ are exchanged.
+\item[Lines 538--542.]  Empty $C$: nothing to do.  No product: $C
+  \leftarrow \beta C$.
+\item[Lines 544--552.]  The buffers of the workspace.  $k$ is split
+  into $n_k = \lceil k/\mathrm{KC}\rceil$ blocks of the same size $k_b$,
+  rounded up to an even number; only the last block can be smaller, by
+  fewer than $2 n_k$ values.  Equal blocks avoid a short last block, for
+  which the moves of the sums between ZA and $W$ and the packing would
+  cost about as much as its $k$ loop ($k = 2100$ would otherwise be
+  $2048 + 52$).  FPSR saved (Section~\ref{sec:fpsr}).
+\item[Lines 554--559.]  The blocks of columns.  For $k \le$ \code{KC}
+  the block of $B$ is packed here, once for all blocks of rows.
+\item[Lines 561--563.]  The blocks of rows, \code{Cb} the block of $C$.
+\item[Lines 564--575.]  The blocks of $k$: for $k >$ \code{KC} pack the
+  block of $B$ for this block of $k$, then the block of $A$; the
+  offsets \code{pc * incRowB} and \code{pc * incColA} select the rows of
+  $B$ and the columns of $A$ of the block.  \code{blocks} has bit 0 set in
+  the first block of $k$ and bit 1 in the last; then the macro kernel.
+\item[Line 578.]  FPSR restored.
+\end{description}
+
+%======================================================================
+\section{The instructions}
+\label{sec:insns}
+
+All instructions of the three assembly blocks, grouped by what they do.
+Sizes for streaming mode on the M5 (vectors of 512 bits).
+
+\subsection{Mode and ZA}
+
+\begin{description}
+\item[\code{smstart}, \code{smstop}]  Not in the assembly blocks; the
+  compiler inserts them (Section~\ref{sec:streaming}).  Switch on (off)
+  streaming mode and ZA together.  \code{smstart sm} / \code{smstart za} switch on only one of
+  the two.  Entering or leaving streaming mode clears all \code{z} and
+  \code{p} registers and sets the flags of FPSR (Section~\ref{sec:fpsr}).
+\item[\code{zero \{za\}}]  Set all of ZA to zero.
+\end{description}
+
+\subsection{Predicates}
+
+\begin{description}
+\item[\code{ptrue p0.s}]  All 16 lanes of 32 bits active
+  (Figure~\ref{fig:pred-bits}).  \code{ptrue p1.h}: all 32 lanes of 16
+  bits.
+\item[\code{ptrue pn8.h}]  A predicate-as-counter with all 16-bit
+  elements active, for instructions on two or four vectors (SME2).
+\item[\code{whilelt p2.h, xzr, x5}]  Lane $i$ (16 bits) active if and
+  only if $0 + i < \code{x5}$ (signed comparison).  \code{whilelt p1.s,
+  xzr, x12}: the same for 32-bit lanes.
+\end{description}
+
+\subsection{Loads and stores of vectors}
+
+\begin{description}
+\item[\code{ld1h \{z8.h\}, p2/z, [x13]}]  Load 32 consecutive 16-bit
+  values; inactive lanes are not read and become zero.
+\item[\code{ld1h \{z0.h-z1.h\}, pn8/z, [x9]}]  Load 64 consecutive 16-bit
+  values into the two consecutive registers \code{z0} and \code{z1}
+  (SME2).
+\item[\code{st1h \{z8.h\}, p2, [x13]}]  Store the active lanes.
+\end{description}
+
+\subsection{ZA: loads, stores and moves of slices}
+
+The tile number is a constant, the slice number a register
+\code{w12}--\code{w15} plus a small constant (\code{za0h.s[w12, 0]}: slice
+\code{w12} $+ 0$).
+
+\begin{description}
+\item[\code{ld1w \{za0h.s[w13, 0]\}, p1/z, [x14]}]  Load 16 consecutive
+  32-bit values into horizontal slice \code{w13} of tile 0; inactive lanes
+  become zero.  Used in \code{PACK\_T} with 32-bit words that are pairs of
+  bfloat16 values.
+\item[\code{st1w \{za0v.s[w13, 0]\}, p0, [x10]}]  Store vertical slice
+  \code{w13} of tile 0 (a column of the tile) as 16 consecutive 32-bit
+  values.  With \code{h} instead of \code{v}: a horizontal slice.
+\item[\code{ldr za[w12, 0], [x13]}]  Load vector \code{w12} $+ 0$ of
+  the ZA array, 64 bytes, without predicate (SME).  \code{str za[w12, 0],
+  [x13]} stores it.  The 64 vectors are all of ZA; for 32-bit tiles
+  vector $4s + t$ is horizontal slice $s$ of tile $t$.  An address offset
+  would be written \code{[x13, \#}$i$\code{, mul vl]} and must equal the
+  constant $i$ after \code{w12}.
+\item[\code{mova za0h.s[w12, 0], p0/m, z4.s}]  Copy a vector into a
+  horizontal slice.
+\item[\code{mova z4.s, p0/m, za0h.s[w12, 0]}]  Copy a horizontal slice
+  into a vector.  (\code{mova} is also written \code{mov}.)
+\end{description}
+
+\subsection{Arithmetic}
+
+\begin{description}
+\item[\code{bfmopa za0.s, p1/m, p1/m, z2.h, z0.h}]  The widening outer
+  product of Section~\ref{sec:bfmopa}: for $i, j = 0, \dots, 15$,
+  $\mathtt{za0}[i][j] \mathrel{+}= z2[2i]\,z0[2j] + z2[2i+1]\,z0[2j+1]$,
+  with the products and sums in float32 and subnormal values flushed to
+  zero.  The two predicates select 16-bit elements of \code{z2} and
+  \code{z0}.  512 multiply-adds.
+\item[\code{fmul z4.s, z4.s, z30.s}]  Multiply lane by lane (without
+  predicate).
+\item[\code{fmla z4.s, p0/m, z6.s, z29.s}]  $z_4 \leftarrow z_4 + z_6
+  \cdot z_{29}$ lane by lane, fused (one rounding).
+\item[\code{dup z30.s, w16}]  All 16 lanes of \code{z30} $=$ the 32-bit
+  value of \code{w16}.
+\item[\code{mov z31.h, \#0}]  All lanes zero.
+\end{description}
+
+\subsection{Conversion}
+
+\begin{description}
+\item[\code{zip1 z4.h, z31.h, z8.h}]  Interleave the lower halves of two
+  vectors, element 0 of \code{z31}, element 0 of \code{z8}, element 1 of
+  \code{z31}, and so on up to element 15 of \code{z8}.  With
+  \code{z31} $= 0$ this widens the first 16 bfloat16 values of \code{z8}
+  to float32 (Figure~\ref{fig:zip}).  \code{zip2}: the same with the upper
+  halves (elements 16--31).
+\item[\code{bfcvt z8.h, \{z4.s-z5.s\}}]  Convert the 32 float32 values of
+  \code{z4} and \code{z5} into 32 bfloat16 values in \code{z8}: those of
+  \code{z4} into the lanes 0--15, those of \code{z5} into 16--31, rounded
+  according to FPCR (to nearest, ties to even, by default).  This form
+  with two source vectors is SME2; the SVE form \code{bfcvt z0.h, p0/m,
+  z1.s} converts one vector into every second lane, which would need an
+  extra instruction to combine two of them.
+\end{description}
+
+\subsection{Integer and control}
+
+\begin{description}
+\item[\code{mov}, \code{add}, \code{sub}]  Copy, add, subtract;
+  \code{add x13, \$3, \$4, lsl \#4} is $\code{\$3} + 16\cdot\code{\$4}$.
+\item[\code{cmp a, b}]  Compare (set the flags for $a - b$).
+  \code{subs x11, x11, \#1}: subtract and set the flags.
+\item[\code{csel x15, \$6, x15, lt}]  $\code{x15} \leftarrow$ \code{\$6} if
+  the last comparison was ``less than'', else \code{x15}.
+\item[\code{tbz \$10, \#0, 15f}]  Test bit 0 of the register and branch
+  to label 15 if it is zero; \code{tbnz} branches if it is one.  The flags
+  are not changed.
+\item[\code{b label}, \code{b.ne}, \code{b.ge}, \code{b.lt}]  Branch
+  always, if not equal, if greater or equal, if less than (signed).
+  \code{1b}/\code{9f}: the nearest numeric label 1 backward, 9 forward.
+\item[\code{mrs x0, fpsr}, \code{msr fpsr, x0}]  Read, write the
+  floating-point status register.
+\end{description}
+
+%======================================================================
+\section{Summary of the design decisions}
+\label{sec:summary}
+
+\begin{itemize}
+\item \textbf{Four independent outer products per step.}  A $32\times
+  32$ tile of $C$ in the four float32 tiles of ZA; one \code{bfmopa} per
+  tile and pair of $k$.
+\item \textbf{Pairs of $k$ in the packed panels}, because \code{bfmopa}
+  multiplies pairs; an odd $k$ padded with zero.
+\item \textbf{$C$ rounded once, with blocks of $k$.}  $k$ is split into
+  blocks of equal size, at most \code{KC} $= 2048$; between them the
+  float32 sums of the tiles go to the workspace and back.  $C$ is read
+  and written once, whatever $k$ is, and the workspace has a fixed size
+  of 8\,MiB, allocated once.
+\item \textbf{$C$ moved directly between bfloat16 memory and ZA}, for
+  full and partial tiles: one row predicate for a whole column of 32
+  values, widening by \code{zip} with zeros, narrowing with the SME2
+  \code{bfcvt} of two vectors; $\alpha$ and $\beta$ in vector registers,
+  in four modes.  The float32 sums in the workspace only between blocks
+  of $k$ and for general strides.
+\item \textbf{Packing through ZA} for contiguous pairs, by interleaving
+  for contiguous values of a $k$.
+\item \textbf{One mode switch per block of $C$ and block of $k$}:
+  \code{mgemm} is a streaming function with its own ZA, which the compiler
+  switches on and off, with the lazy save of the calling convention;
+  FPSR restored in the frame.
+\item \textbf{Assembly for everything that uses the matrix unit},
+  operands only in general-purpose registers, all vector registers
+  declared as clobbered; the rest in Mojo.
+\end{itemize}
+
+Open points:
+\begin{itemize}
+\item \textbf{Large $k$.}  Against the previous version, which did not
+  block $k$ and made the blocks of $A$ and $B$ smaller instead (and its
+  workspace larger), the blocks of $k$ measured between $-4\,\%$
+  ($n = 2100$: 1723 against 1803~G operations/s) and $+14\,\%$
+  ($n = 4000$: 1774 against 1553), with a noise of about 5\,\%.  At
+  $n = 6000$ both reach about 1550--1650.  \code{KC} and the split of $k$
+  are not tuned.
+\item \textbf{Small matrices.}  For $n \le 300$ the float32 kernel of
+  ulmBLAS is up to 40\,\% faster.  The bfloat16 kernel has more work per
+  tile (widening, conversion, the tests of the mode per column) and
+  packs both $A$ and $B$, which the small-matrix kernel of ulmBLAS
+  avoids.
+\item \textbf{Threads.}  The four performance cores share one matrix
+  unit (Section~\ref{sec:shared}); a second thread could pack with NEON
+  while the first computes, which would save at most the share of the
+  packing, about 10\,\%.
+\item \textbf{Other element types.}  The same structure fits float16
+  (\code{fmopa} widening to float32, the same rate as \code{bfmopa}) and
+  int8 (\code{smopa} with quadruples of $k$ into int32, at twice the rate,
+  Table~\ref{tab:peak} lists both).
+\end{itemize}
+
+%======================================================================
+\section*{Abbreviations}
+\addcontentsline{toc}{section}{Abbreviations}
+\label{sec:glossary}
+
+The abbreviations are spelled out at their first use; there each of them
+is also a link to this list.
+
+\begin{description}
+\item[\hypertarget{gl:AAPCS64}{AAPCS64}] Procedure Call Standard for the Arm 64-bit Architecture
+\item[\hypertarget{gl:BLAS}{BLAS}] Basic Linear Algebra Subprograms
+\item[\hypertarget{gl:BLIS}{BLIS}] BLAS-like Library Instantiation Software
+\item[\hypertarget{gl:DGEMM}{DGEMM}] double-precision GEMM
+\item[\hypertarget{gl:EBF}{EBF}] extended bfloat16, a bit of FPCR
+\item[\hypertarget{gl:FPCR}{FPCR}] floating-point control register
+\item[\hypertarget{gl:FPSR}{FPSR}] floating-point status register
+\item[\hypertarget{gl:GEMM}{GEMM}] general matrix-matrix multiply
+\item[\hypertarget{gl:GNU}{GNU}] GNU's Not Unix
+\item[\hypertarget{gl:IEEE}{IEEE}] Institute of Electrical and Electronics Engineers
+\item[\hypertarget{gl:KiB}{KiB}] kibibyte, 1024 bytes
+\item[\hypertarget{gl:LLVM}{LLVM}] originally Low Level Virtual Machine, now the name of the compiler infrastructure
+\item[\hypertarget{gl:MAX}{MAX}] Modular Accelerated Xecution
+\item[\hypertarget{gl:MiB}{MiB}] mebibyte, $2^{20}$ bytes
+\item[\hypertarget{gl:MLIR}{MLIR}] Multi-Level Intermediate Representation
+\item[\hypertarget{gl:NaN}{NaN}] not a number
+\item[\hypertarget{gl:NEON}{NEON}] Arm's 128-bit SIMD extension; a name, not an abbreviation
+\item[\hypertarget{gl:SIGILL}{SIGILL}] the signal for an illegal instruction
+\item[\hypertarget{gl:SIMD}{SIMD}] single instruction, multiple data
+\item[\hypertarget{gl:SME}{SME}] Scalable Matrix Extension
+\item[\hypertarget{gl:SME2}{SME2}] Scalable Matrix Extension 2
+\item[\hypertarget{gl:SVE}{SVE}] Scalable Vector Extension
+\item[\hypertarget{gl:SVL}{SVL}] streaming vector length
+\item[\hypertarget{gl:ZA}{ZA}] the matrix register array of SME; a name, not an abbreviation
+\end{description}
+
+\end{document}

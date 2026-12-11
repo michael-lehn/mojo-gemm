@@ -1,0 +1,2 @@
+$ mojo build --emit shared-lib axpy1.mojo -o libaxpy1.dylib && clang use_axpy1.c -L. -laxpy1 -Wl,-rpath,@executable_path -o use_dylib && ./use_dylib
+axpy1(2, 3, 1) = 7.000000

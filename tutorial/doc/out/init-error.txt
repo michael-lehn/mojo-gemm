@@ -1,0 +1,4 @@
+$ mojo run init_error.mojo
+init_error.mojo:8:9: error: 'self.data' is uninitialized at the implicit return from this function
+    def __init__(out self, length: Int):
+        ^

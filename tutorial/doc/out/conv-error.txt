@@ -1,0 +1,4 @@
+$ mojo build conversion_error.mojo
+conversion_error.mojo:7:18: error: invalid call to '__iadd__': value passed to 'rhs' cannot be converted from 'Int' to 'Float64'
+        s += 1.0 / (k * k)
+        ~~~~~~~~~^~~~~~~~~

@@ -31,6 +31,7 @@
 
 from std.atomic import Atomic
 from std.ffi import external_call
+from std.sys._assembly import inlined_assembly
 from std.math import ceildiv, sqrt
 
 from max.algorithm import sync_parallelize
@@ -497,6 +498,17 @@ def increment(p: IPtr, i: Int):
     _ = Atomic[Int64].fetch_add(p.unsafe_offset(i), 1)
 
 
+# Body of a spin loop.  On AArch64 `yield` does nothing on Apple silicon
+# (about 0.3 ns); `isb sy` takes about 11 ns and relieves the core, as
+# Rust's spin_loop does.  Never sched_yield inside a factorization: on
+# macOS it lowers the priority of the thread for a while, and under load
+# the waiting thread reacts late (up to 100 times slower).
+@always_inline
+def spin_pause():
+    inlined_assembly["isb sy", NoneType, constraints="~{memory}",
+                     has_side_effect=True]()
+
+
 # The task graph of one factorization: the matrix, the tasks (kind, i, j, k)
 # and the shared counters.  Copies refer to the same data.
 @fieldwise_init
@@ -614,6 +626,8 @@ struct TaskGraph[SME: Bool, ACC: Int, dt: DType](ImplicitlyCopyable):
                         self.run(t, buf)
                         break
                 t += 1
+            if t == self.num_tasks:
+                spin_pause()
 
 
 # ---------------------------------------------------------------------------
@@ -653,16 +667,29 @@ struct PotrfContext[dt: DType = f64](Movable):
         if self.thread != 0:
             var c = IPtr(unsafe_from_address=self.ctl)
             _ = Atomic[Int64].fetch_add(c.unsafe_offset(CTL_STOP), 1)
+            wake_worker(self.ctl)
             var ret = 0
             _ = external_call["pthread_join", Int32](
                 self.thread, Int(Pointer(to=ret))
+            )
+            _ = external_call["pthread_cond_destroy", Int32](
+                ctl_cond(self.ctl)
+            )
+            _ = external_call["pthread_mutex_destroy", Int32](
+                ctl_mutex(self.ctl)
             )
             external_call["free", NoneType](self.ctl)
 
     # starts the worker thread of potrf_pk3 (once)
     def start(mut self):
         if self.thread == 0:
-            self.ctl = external_call["calloc", Int](CTL_SIZE, 8)
+            self.ctl = external_call["calloc", Int](CTL_ALLOC, 8)
+            _ = external_call["pthread_mutex_init", Int32](
+                ctl_mutex(self.ctl), 0
+            )
+            _ = external_call["pthread_cond_init", Int32](
+                ctl_cond(self.ctl), 0
+            )
             var tid = 0
             _ = external_call["pthread_create", Int32](
                 Int(Pointer(to=tid)), 0, pk_thread_main, self.ctl
@@ -943,6 +970,7 @@ struct PkShared[dt: DType](ImplicitlyCopyable):
                 if load(self.flags, 2) != 0:
                     fpsr_set(fpsr)
                     return
+                spin_pause()
             var Tc = self.T(K)
             pk_slv(self.buf, Tc, self.Linv(K), K, K + 2, K + 1)
             if K + 1 > last:  # pass over L for K+1 .. last
@@ -976,9 +1004,8 @@ struct PkShared[dt: DType](ImplicitlyCopyable):
             if K + w < self.np:
                 pk_copy_in(self.n, self.np, self.A, self.incRowA,
                            self.incColA, self.buf, K + w, K + w + 1)
-            while load(self.flags, 0) < K:
-                if load(self.flags, 2) != 0:
-                    return
+            while load(self.flags, 0) < K:  # (only this thread fails)
+                spin_pause()
             var info = self.diag(K)
             if info != 0:
                 self.fail(info)
@@ -991,13 +1018,31 @@ struct PkShared[dt: DType](ImplicitlyCopyable):
 
 # potrf_pk3: control block of the worker thread (Int64 entries): job
 # counter, jobs done, stop flag, then the fields of the PkShared of the
-# current job (the last one: 1 for float).
+# current job (the last one: 1 for float), the sleep flag, and behind
+# them the mutex and the condition variable of the idle worker.
 comptime PK3_W = 1  # potrf_pk3: default block columns per pass over L
 comptime CTL_JOB = 0
 comptime CTL_DONE = 1
 comptime CTL_STOP = 2
 comptime CTL_SHARED = 3
+comptime CTL_SLEEP = 17  # 1: the worker sleeps (or is about to)
 comptime CTL_SIZE = 20
+comptime CTL_ALLOC = CTL_SIZE + 16  # + pthread_mutex_t, pthread_cond_t
+comptime PK3_SPIN = 1 << 16  # idle spins (about 0.7 ms) before sleeping
+
+
+def ctl_mutex(ctl: Int) -> Int:
+    return ctl + CTL_SIZE * 8  # 64 bytes (macOS), 40 (Linux)
+
+
+def ctl_cond(ctl: Int) -> Int:
+    return ctl + CTL_SIZE * 8 + 64  # 48 bytes
+
+
+def wake_worker(ctl: Int):
+    _ = external_call["pthread_mutex_lock", Int32](ctl_mutex(ctl))
+    _ = external_call["pthread_cond_signal", Int32](ctl_cond(ctl))
+    _ = external_call["pthread_mutex_unlock", Int32](ctl_mutex(ctl))
 
 
 def ptr_at[dt: DType](c: IPtr, i: Int) -> PtrT[dt]:
@@ -1019,8 +1064,15 @@ def run_job[dt: DType](c: IPtr):
     g.core_work()
 
 
-# The worker thread of potrf_pk3: waits (spinning, later yielding) for a
-# job, runs core_work of its PkShared, counts it as done.  Lock-free.
+# The worker thread of potrf_pk3: waits for a job, runs core_work of its
+# PkShared, counts it as done.  Lock-free while busy.  Idle, it spins
+# PK3_SPIN times and then sleeps on the condition variable.  No lost
+# wakeup (all operations sequentially consistent): the worker sets the
+# sleep flag and then checks for a job under the mutex; the caller
+# publishes the job and then, if the flag is set, signals under the
+# mutex.  Either the worker sees the job, or the caller sees the flag and
+# its signal comes after the worker is waiting (as in HelperThread of
+# ulmBLAS).
 @export("mojo_gemm_pk_thread_main")
 def pk_thread_main(arg: Int) abi("C") -> Int:
     _ = external_call["pthread_set_qos_class_self_np", Int32](
@@ -1037,10 +1089,20 @@ def pk_thread_main(arg: Int) abi("C") -> Int:
                 run_job[f64](c)
             increment(c, CTL_DONE)
             idle = 0
-        else:
+        elif idle < PK3_SPIN:
             idle += 1
-            if idle > 1 << 20:  # idle for a while: give up the time slice
-                _ = external_call["sched_yield", Int32]()
+            spin_pause()
+        else:
+            _ = external_call["pthread_mutex_lock", Int32](ctl_mutex(arg))
+            _ = Atomic[Int64].fetch_add(c.unsafe_offset(CTL_SLEEP), 1)
+            while (load(c, CTL_JOB) <= load(c, CTL_DONE)
+                   and load(c, CTL_STOP) == 0):
+                _ = external_call["pthread_cond_wait", Int32](
+                    ctl_cond(arg), ctl_mutex(arg)
+                )
+            _ = Atomic[Int64].fetch_add(c.unsafe_offset(CTL_SLEEP), -1)
+            _ = external_call["pthread_mutex_unlock", Int32](ctl_mutex(arg))
+            idle = 0
     return 0
 
 
@@ -1095,9 +1157,11 @@ def potrf_pk3[dt: DType](n: Int, A: PtrT[dt], incRowA: Int, incColA: Int,
         c[unsafe_offset=b + 13] = Int64(1 if dt == f32 else 0)
         var job = load(c, CTL_JOB) + 1
         increment(c, CTL_JOB)  # publishes the job (sequentially consistent)
+        if load(c, CTL_SLEEP) != 0:
+            wake_worker(pk.ctl)
         g.sme_work()
         while load(c, CTL_DONE) < job:
-            pass
+            spin_pause()
         info = Int(pk.flags[2])
     if info == 0:  # the worker copied out block columns 0 .. np-3
         pk_copy_out(n, np, A, incRowA, incColA, buf, max(np - 2, 0))

@@ -1,0 +1,6 @@
+$ mojo build --emit object axpy1.mojo -o axpy1.o && nm axpy1.o && clang use_axpy1.c axpy1.o -o use_axpy1 && ./use_axpy1 && otool -L use_axpy1
+0000000000000000 T _axpy1
+0000000000000000 t ltmp0
+axpy1(2, 3, 1) = 7.000000
+use_axpy1:
+	/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1356.0.0)

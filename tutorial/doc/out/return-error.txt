@@ -1,0 +1,4 @@
+$ mojo run return_error.mojo
+return_error.mojo:8:12: error: value of type 'List[Float64]' cannot be implicitly copied, it does not conform to 'ImplicitlyCopyable'
+    return x
+           ^

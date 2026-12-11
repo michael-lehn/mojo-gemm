@@ -1,0 +1,5 @@
+$ mojo run read_error.mojo
+read_error.mojo:4:11: error: 'read' was removed; use 'imm'
+def first(read x: List[Float64]) -> Float64:
+          ^~~~
+          imm

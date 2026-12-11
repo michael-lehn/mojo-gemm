@@ -1,0 +1,9 @@
+$ mojo run time_error.mojo
+time_error.mojo:6:5: error: function instantiation failed
+def main():
+    ^
+time_error.mojo:9:32: note: call expansion failed
+    print("time:", (t1 - t0) / 1e9, "s")
+                               ^
+Mojo/stdlib/std/simd.mojo:983:9: note: constraint failed: the SIMD type must be floating point
+mojo: error: failed to run the pass manager

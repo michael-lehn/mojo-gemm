@@ -1,0 +1,5 @@
+$ mojo build --fp-mode contract=off --emit asm axpy1.mojo -o axpy1.s && grep -v -E '^[[:space:]]*\.|^$|^;' axpy1.s
+_axpy1:
+	fmul	d0, d0, d1
+	fadd	d0, d0, d2
+	ret

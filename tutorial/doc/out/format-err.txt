@@ -1,0 +1,12 @@
+$ mojo run format_error.mojo
+format_error.mojo:6:5: error: function instantiation failed
+def main():
+    ^
+format_error.mojo:7:31: note: call expansion failed with parameter value(s): ("value": pi = {:.3f}, ...)
+    print("pi = {:.3f}".format(pi))
+                              ^
+Mojo/stdlib/std/builtin/string_literal.mojo:771:9: note: function instantiation failed
+Mojo/stdlib/std/builtin/string_literal.mojo:801:62: note: call expansion failed with parameter value(s): (..., ..., ...)
+Mojo/stdlib/std/collections/string/format.mojo:238:9: note: function instantiation failed
+Mojo/stdlib/std/collections/string/format.mojo:269:13: note: constraint failed: Index :.3f not in kwargs
+mojo: error: failed to run the pass manager

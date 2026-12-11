@@ -1,0 +1,2 @@
+$ mojo build hello.mojo && ./hello
+Hello, Mojo!
