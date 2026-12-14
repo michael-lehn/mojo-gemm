@@ -1,0 +1,5 @@
+$ mojo run -I ../session06 -I ../session06/step02 -I ../session08 conj_test.mojo
+conj x: False  conj y: False   copy True  swap True  axpy True  scal True
+conj x: False  conj y: True   copy True  swap True  axpy True  scal True
+conj x: True  conj y: False   copy True  swap True  axpy True  scal True
+conj x: True  conj y: True   copy True  swap True  axpy True  scal True

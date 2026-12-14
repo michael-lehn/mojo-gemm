@@ -1,0 +1,7 @@
+$ mojo run ref_alias_error.mojo
+ref_alias_error.mojo:7:8: error: aliasing values passed mutably to 'x' argument and passed mutably to 'p' argument in 'foo' call
+    foo(x, x.unsafe_ptr())
+       ^~  ~~~~~~~~~~~~~~
+ref_alias_error.mojo:7:8: note: 'origin_of(x)' memory accessed through reference embedded in value of type 'Pointer[Float64, origin_of(x)]'
+    foo(x, x.unsafe_ptr())
+       ^

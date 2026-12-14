@@ -1,0 +1,5 @@
+$ mojo run complex_error.mojo 2>&1 | grep error:
+complex_error.mojo:9:7: error: 'ComplexSIMD[.float64, 1]' does not implement the '__iadd__' method
+complex_error.mojo:10:15: error: invalid call to '__add__': value passed to 'rhs' cannot be converted from 'FloatLiteral[1]' to 'ComplexSIMD[.float64, 1]'
+complex_error.mojo:11:15: error: invalid call to 'abs': value passed to 'value' cannot be converted from 'ComplexSIMD[.float64, 1]' to 'T', argument type 'ComplexSIMD[.float64, 1]' does not conform to trait 'Absable'
+mojo: error: failed to parse the provided Mojo source module

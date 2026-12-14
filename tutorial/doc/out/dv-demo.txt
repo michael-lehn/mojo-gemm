@@ -1,4 +1,4 @@
-$ mojo run densevector_demo.mojo
+$ mojo run -I .. densevector_demo.mojo
 x =  1.0 2.0 3.0 4.0 5.0
 block(1).dim(3):  2.0 3.0 4.0
 x =  1.0 2.0 3.0 1.0 2.0

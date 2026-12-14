@@ -1,0 +1,33 @@
+$ sh ../../session05/asm.sh asm_test 'block|fill|sum|get' | sed -E 's/[(].*/(...)":/' | tee asm.txt
+"_asm_test::block(...)":
+	add	x4, x1, x3, lsl #3
+	sub	x3, x0, x3
+	mov	w5, #1
+	ret
+"_asm_test::fill(...)":
+	cmp	x0, #1
+	b.lt	LBB1_3
+	lsl	x8, x2, #3
+LBB1_2:
+	str	d0, [x1]
+	add	x1, x1, x8
+	subs	x0, x0, #1
+	b.ne	LBB1_2
+LBB1_3:
+	ret
+"_asm_test::sum(...)":
+	cmp	x0, #1
+	b.lt	LBB2_4
+	lsl	x8, x2, #3
+	movi.2d	v0, #0000000000000000
+LBB2_2:
+	ldr	d1, [x1]
+	fadd	d0, d0, d1
+	add	x1, x1, x8
+	subs	x0, x0, #1
+	b.ne	LBB2_2
+	ret
+"_asm_test::get(...)":
+	mul	x8, x3, x2
+	ldr	d0, [x1, x8, lsl #3]
+	ret

@@ -1,0 +1,41 @@
+$ sh ../asm.sh | tee asm.txt
+"_asm_test::make(::SIMD[DType.int, 1])":
+	sub	sp, sp, #64
+	stp	x20, x19, [sp, #32]
+	stp	x29, x30, [sp, #48]
+	tbnz	x0, #63, LBB0_3
+	mov	x19, x0
+	lsl	x1, x0, #3
+	mov	w0, #8
+	bl	_KGEN_CompilerRT_AlignedAlloc
+	cbz	x0, LBB0_4
+	mov	x1, x19
+	ldp	x29, x30, [sp, #48]
+	ldp	x20, x19, [sp, #32]
+	add	sp, sp, #64
+	ret
+"_asm_test::destroy(vector::DenseVector$)":
+	b	_KGEN_CompilerRT_AlignedFree
+
+"_asm_test::fill(vector::DenseVector,::SIMD[DType.float64, 1])":
+	cmp	x1, #1
+	b.lt	LBB2_3
+	mov	x8, x1
+	mov	x9, x0
+LBB2_2:
+	str	d0, [x9], #8
+	subs	x8, x8, #1
+	b.ne	LBB2_2
+LBB2_3:
+	ret
+"_asm_test::sum(vector::DenseVector)":
+	movi.2d	v0, #0000000000000000
+	cmp	x1, #1
+	b.lt	LBB3_2
+LBB3_1:
+	ldr	d1, [x0], #8
+	fadd	d0, d0, d1
+	subs	x1, x1, #1
+	b.ne	LBB3_1
+LBB3_2:
+	ret

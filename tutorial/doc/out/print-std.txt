@@ -1,0 +1,2 @@
+$ mojo run print_std.mojo
+an Int: 42

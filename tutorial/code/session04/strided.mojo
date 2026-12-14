@@ -20,4 +20,4 @@ def main():
     print_vector(8, x, 1)
 
     print("dot =", dot(4, x, 2, x.unsafe_offset(1), 2))
-    print(data)
+    print(data)  # important: data must live until here (see I.4.5)

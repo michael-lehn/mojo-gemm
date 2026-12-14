@@ -1,0 +1,12 @@
+$ clang -O3 -S -emit-llvm offsets.c -o offsets.ll && grep -E '^  [%r]' offsets.ll
+  %5 = add i64 %1, %0
+  %6 = add i64 %5, %2
+  %7 = mul i64 %6, %3
+  ret i64 %7
+  %6 = mul nsw i64 %4, %1
+  %7 = getelementptr inbounds [8 x i8], ptr %0, i64 %6
+  %8 = mul nsw i64 %4, %2
+  %9 = getelementptr inbounds [8 x i8], ptr %7, i64 %8
+  %10 = mul nsw i64 %4, %3
+  %11 = getelementptr inbounds [8 x i8], ptr %9, i64 %10
+  ret ptr %11

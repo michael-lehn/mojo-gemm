@@ -1,0 +1,4 @@
+$ mojo build dot_bench.mojo -o dot_bench && ./dot_bench
+dot1      result = 500000000.0  GFLOPS = 2.7197378172744147
+dot4      result = 500000000.0  GFLOPS = 12.149930137901707
+dot_simd  result = 500000000.0  GFLOPS = 23.10536044362292

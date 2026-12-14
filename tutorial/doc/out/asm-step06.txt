@@ -1,0 +1,1 @@
+$ sh ../asm.sh > asm.txt; diff ../step05/asm.txt asm.txt

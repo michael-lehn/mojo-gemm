@@ -1,0 +1,19 @@
+$ sh ../asm.sh > asm.txt; diff ../step01/asm.txt asm.txt
+11a12
+> 	mov	x2, x19
+20c21
+< 	cmp	x1, #1
+---
+> 	cmp	x2, #1
+22c23
+< 	mov	x8, x1
+---
+> 	mov	x8, x2
+32c33
+< 	cmp	x1, #1
+---
+> 	cmp	x2, #1
+37c38
+< 	subs	x1, x1, #1
+---
+> 	subs	x2, x2, #1

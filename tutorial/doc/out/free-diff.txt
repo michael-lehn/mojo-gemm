@@ -1,0 +1,13 @@
+$ diff ../step05/vector.mojo vector.mojo
+80c80,82
+< struct DenseVector(Movable, Sized):
+---
+> struct DenseVector(
+>     not Deinitable else "call free() to release the vector", Movable, Sized
+> ):
+86,87c88,89
+<     # the destructor gives the memory back
+<     def __deinit__(deinit self):
+---
+>     # no destructor: the vector must be released explicitly, on every path
+>     def free(deinit self):

@@ -1,0 +1,4 @@
+$ mojo run ref_imm_error.mojo
+ref_imm_error.mojo:8:11: error: expression must be mutable in assignment
+    larger(a, b) = 0.0
+    ~~~~~~^~~~~~

@@ -31,4 +31,4 @@ def main():
     print_vector(m, A.unsafe_offset(2 * incCol), incRow)
     print("diagonal:")
     print_vector(min(m, n), A, incRow + incCol)
-    _ = data^
+    _ = data^  # important: data must live until here (see I.4.5)

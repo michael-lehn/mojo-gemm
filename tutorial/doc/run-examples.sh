@@ -102,6 +102,7 @@ run dot-bench    $S 20  "mojo build dot_bench.mojo && ./dot_bench && mojo build 
 
 # session 4: pointers and strides
 S=session04
+run blas-main        $S 12  mojo run blas.mojo
 run ptr-basics       $S 10  mojo run pointers.mojo
 run ptr-deprecated   $S 10  mojo run deprecated.mojo
 run imm-error        $S 3   mojo run imm_error.mojo
@@ -112,65 +113,112 @@ run lifetime         $S 5   mojo run lifetime.mojo
 run dangling         $S 5   mojo run dangling.mojo
 run sizes            $S 8   mojo run sizes.mojo
 run alloc            $S 5   mojo run alloc.mojo
+run alloc-reuse      $S 4   mojo run alloc_reuse.mojo
 run alloc-error      $S 3   mojo run alloc_error.mojo
 
 # session 5: structs
 S=session05
-run vector-demo     $S 10  mojo run vector_demo.mojo
-run init-error      $S 3   mojo run init_error.mojo
-run gecopy-error    $S 6   mojo run copy_error.mojo
+run vector-demo     $S/step01 10  mojo run vector_demo.mojo
+run init-error      $S/step01 3   mojo run init_error.mojo
+run gecopy-error    $S/step01 6   mojo run copy_error.mojo
+run asm-step01      $S/step01 50  "sh ../asm.sh | tee asm.txt"
+run asm-step02      $S/step02 30  "sh ../asm.sh > asm.txt; diff ../step01/asm.txt asm.txt"
+run asm-step03      $S/step03 30  "sh ../asm.sh > asm.txt; diff ../step01/asm.txt asm.txt"
 run tracer          $S 30  mojo run tracer.mojo
 run ownership       $S 40  mojo run ownership.mojo
 run transfer-error  $S 3   mojo run transfer_error.mojo
-run view-demo       $S 10  mojo run view_demo.mojo
-run vector-explicit $S 3   mojo run vector_explicit.mojo
-run const-hole      $S 5   mojo run const_hole.mojo
-run const-demo      $S 6   mojo run const_demo.mojo
-run const-error     $S 12  mojo run const_error.mojo
+run view-demo       $S/step04 10  mojo run view_demo.mojo
+run const-hole      $S/step04 5   mojo run const_hole.mojo
+run const-demo      $S/step05 6   mojo run const_demo.mojo
+run const-error     $S/step05 24  mojo run const_error.mojo
+run offsets-ir      $S 20  "clang -O3 -S -emit-llvm offsets.c -o offsets.ll && grep -E '^  [%r]' offsets.ll"
+run chain-asm       $S/step05 60  "mojo run chain.mojo; sh ../asm.sh chain 'blocks_const|block_const|blocks|block_sum|block_dim'"
+run free-diff       $S/step06 30  diff ../step05/vector.mojo vector.mojo
+run free-demo       $S/step06 3   mojo run free_demo.mojo
+run free-error      $S/step06 12  mojo build free_error.mojo -o free_error
+( cd "$ROOT/code/$S/step05" && sh ../asm.sh > asm.txt )
+run asm-step06      $S/step06 30  "sh ../asm.sh > asm.txt; diff ../step05/asm.txt asm.txt"
 run tracked-demo    $S 5   mojo run tracked_demo.mojo
 run tracked-alias   $S 6   mojo run tracked_alias.mojo
+run tracked-const-demo  $S 3  mojo run tracked_const_demo.mojo
+run tracked-const-error $S 6  mojo run tracked_const_error.mojo
+run ref-demo        $S 3   mojo run ref_demo.mojo
+run ref-imm-error   $S 3   mojo run ref_imm_error.mojo
+run origin-error    $S 6   mojo run origin_error.mojo
+run ref-alias-error $S 6   mojo run ref_alias_error.mojo
+run ref-pointer     $S 3   mojo run ref_pointer.mojo
+( cd "$ROOT/code/$S" && rm -f step0[1-6]/asm.txt step0[1-6]/asm_test.s step05/chain.s offsets.ll step06/free_error )
 
 # session 6: compile-time parameters
 S=session06
 run zeta2-param     $S 5   mojo run zeta2.mojo
+run scalar          $S 6   mojo run scalar.mojo
 run vector-param    $S 5   mojo run vector_demo.mojo
 run self-error      $S 4   mojo run self_error.mojo
-run dv-demo         $S 10  mojo run densevector_demo.mojo
-run guard-errors    $S 24  "mojo run guard_errors.mojo 2>&1 | grep -E \"error:|expected '\""
-run writable-error  $S 4   "mojo run writable_error.mojo 2>&1 | grep -E \"error|note: (no|candidate)\""
+run dv-demo         $S/step01 10  mojo run -I .. densevector_demo.mojo
+run guard-errors    $S/step01 24  "mojo run -I .. guard_errors.mojo 2>&1 | grep -E \"error:|expected '\""
 run trait-demo      $S 5   mojo run trait_demo.mojo
 run trait-error     $S 2   "mojo run trait_error.mojo 2>&1 | grep error:"
-run blas-demo       $S 5   mojo run blas_demo.mojo
+
+# session 7: complex numbers
+S=session07
+run complex-demo    $S 10  mojo run complex_demo.mojo
+run complex-error   $S 4   "mojo run complex_error.mojo 2>&1 | grep error:"
+run complex-abs     $S 2   "mojo run complex_abs.mojo 2>&1 | grep error:"
+run complex-layout  $S 6   mojo run complex_layout.mojo
+run complex-norm    $S 3   mojo run complex_norm.mojo
+
+run complex-vector-demo session06/step02 10 mojo run -I .. complex_vector_demo.mojo
+run asm-dv-step01   session06/step01 40 "sh ../../session05/asm.sh asm_test 'block|fill|sum|get' | sed -E 's/[(].*/(...)\":/' | tee asm.txt"
+run asm-dv-step02   session06/step02 10 "sh ../../session05/asm.sh asm_test 'block|fill|sum|get' | sed -E 's/[(].*/(...)\":/' > asm.txt; diff ../step01/asm.txt asm.txt"
+( cd "$ROOT/code/session06" && rm -f step0[12]/asm.txt step0[12]/asm_test.s )
+
+# session 8: BLAS Level 1 on the low level
+S=session08
+run level1-demo     $S 12  mojo run level1_demo.mojo
+run nrm2-demo       $S 8   mojo run nrm2_demo.mojo
+run complex-level1-demo $S 14 mojo run complex_level1_demo.mojo
+run dot-simd-bench  $S 5   "mojo build dot_bench.mojo -o dot_bench && ./dot_bench"
+run dot-simd-asm    $S 90  "sh ../session05/asm.sh dot_bench 'dot1|dot4|dot_simd' | sed -E 's/[(].*/(...)\":/'"
+( cd "$ROOT/code/$S" && rm -f dot_bench dot_bench.s )
+
+# session 9: BLAS Level 1 on the high level
+S=session09
+run writable-error  $S 4   "mojo run writable_error.mojo 2>&1 | grep -E \"error|note: (no|candidate)\""
+run blas-demo       $S 8   mojo run -I ../session06 -I ../session06/step02 -I ../session08 blas_demo.mojo
+run complex-blas-demo $S 10 mojo run -I ../session06 -I ../session06/step02 -I ../session08 complex_blas_demo.mojo
+run conj-test       $S 6   mojo run -I ../session06 -I ../session06/step02 -I ../session08 conj_test.mojo
 run assert-default  $S 3   mojo run assert_modes.mojo
 run assert-all      $S 2   mojo run -D ASSERT=all assert_modes.mojo
 run overload-one   $S/overload 5 mojo run one_module.mojo
 run overload-two   $S/overload 1 "mojo run two_modules.mojo 2>&1 | grep error:"
 run overload-qual  $S/overload 5 mojo run qualified.mojo
 run print-error    $S/overload 2 "mojo run print_error.mojo 2>&1 | grep error:"
+run print-std      $S/overload 2 mojo run print_std.mojo
 
-# Part II, chapter 2: a thread of our own
-S=II-02
+# Part V, chapter 2: a thread of our own
+S=V-02
 run thread-hello    $S 5   mojo run hello.mojo
 run thread-race     $S 3   mojo run race.mojo
 
-# Part II, chapter 3: a lock-free ring for one producer and one consumer
-S=II-03
+# Part V, chapter 3: a lock-free ring for one producer and one consumer
+S=V-03
 run ring-demo       $S 12  mojo run ring_demo.mojo
-run ring-test       $S 5   "mojo build -O3 -I ../II-02 ring_test.mojo -o ring_test && ./ring_test"
-run ring-tsan       $S 6   "mojo build -O1 --sanitize thread -I ../II-02 ring_tsan.mojo -o ring_tsan && ./ring_tsan release 2>&1 | grep -E 'WARNING|errors with' ; ./ring_tsan relaxed 2>&1 | grep -E 'WARNING|errors with|SUMMARY' | sed -E 's/ in threads::.*Consumer,P=2.*/ in the consumer (P=RELAXED)/'"
+run ring-test       $S 5   "mojo build -O3 -I ../V-02 ring_test.mojo -o ring_test && ./ring_test"
+run ring-tsan       $S 6   "mojo build -O1 --sanitize thread -I ../V-02 ring_tsan.mojo -o ring_tsan && ./ring_tsan release 2>&1 | grep -E 'WARNING|errors with' ; ./ring_tsan relaxed 2>&1 | grep -E 'WARNING|errors with|SUMMARY' | sed -E 's/ in threads::.*Consumer,P=2.*/ in the consumer (P=RELAXED)/'"
 ( cd "$ROOT/code/$S" && rm -f ring_test ring_tsan )
 
-# Part II, chapter 4: a ring that drops the oldest value
-S=II-04
+# Part V, chapter 4: a ring that drops the oldest value
+S=V-04
 run drop-demo       $S 5   mojo run drop_demo.mojo
-run drop-test       $S 5   "mojo build -O3 -I ../II-02 drop_test.mojo -o drop_test && ./drop_test"
+run drop-test       $S 5   "mojo build -O3 -I ../V-02 drop_test.mojo -o drop_test && ./drop_test"
 ( cd "$ROOT/code/$S" && rm -f drop_test )
 
-# Part II, chapter 5: special-purpose memory pools
-S=II-05
+# Part V, chapter 5: special-purpose memory pools
+S=V-05
 run arena-demo      $S 5   mojo run arena_demo.mojo
-run arena-test      $S 4   "mojo build -O3 -I ../II-02 arena_test.mojo -o arena_test && ./arena_test"
-run arena-bench     $S 4   "mojo build -O3 -I ../II-02 arena_bench.mojo -o arena_bench && ./arena_bench"
+run arena-test      $S 4   "mojo build -O3 -I ../V-02 arena_test.mojo -o arena_test && ./arena_test"
+run arena-bench     $S 4   "mojo build -O3 -I ../V-02 arena_bench.mojo -o arena_bench && ./arena_bench"
 run pool-demo       $S 4   mojo run pool_demo.mojo
-run pool-test       $S 4   "mojo build -O3 -I ../II-02 pool_test.mojo -o pool_test && ./pool_test"
+run pool-test       $S 4   "mojo build -O3 -I ../V-02 pool_test.mojo -o pool_test && ./pool_test"
 ( cd "$ROOT/code/$S" && rm -f arena_test arena_bench pool_test )

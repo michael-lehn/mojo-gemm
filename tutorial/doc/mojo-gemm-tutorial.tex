@@ -9,6 +9,7 @@
 \usepackage{xcolor,luacolor,lua-ul}   % luacolor is required for coloured lua-ul
 \usepackage[skip=\medskipamount]{parskip}
 \usepackage{listings}
+\usepackage{needspace}
 \usepackage{hyperref}
 
 \hypersetup{
@@ -75,9 +76,37 @@
 
 % \mojofile{path}: a program of the tutorial, \transcript{name}: a console
 % transcript produced by run-examples.sh
+% Page breaks in listings: the title stays with the first three lines, and
+% a page break leaves at least three lines on each side.  \lstprepare{file}
+% counts the lines of the file, and asks for space for the title and the
+% first lines; \vadjust{\nobreak} after a line forbids a break after it.
+\newcount\lstn
+\newcount\lstline
+\newcommand{\lstprepare}[1]{%
+  \par
+  \directlua{
+    local n = 0
+    for _ in io.lines("\luaescapestring{#1}") do n = n + 1 end
+    tex.setcount("global", "lstn", n)
+    tex.sprint("\\Needspace*{" .. (math.min(n, 3) + 2) .. "\\baselineskip}")
+  }}
+\makeatletter
+\lst@AddToHook{PreInit}{\global\lstline=0 }
+\lst@AddToHook{EveryPar}{%
+  \global\advance\lstline by 1
+  \ifnum\lstline<3 \vadjust{\nobreak}\fi
+  \ifnum\lstline>\numexpr\lstn-3\relax
+    \ifnum\lstline<\lstn \vadjust{\nobreak}\fi
+  \fi}
+\lst@AddToHook{DeInit}{\global\lstn=0 }
+\makeatother
+
 \newcommand{\mojofile}[1]{%
+  \lstprepare{../code/#1}%
   \lstinputlisting[style=mojo,title={\small\origtexttt{\detokenize{#1}}}]{../code/#1}}
-\newcommand{\transcript}[1]{\lstinputlisting[style=console]{out/#1.txt}}
+\newcommand{\transcript}[1]{%
+  \lstprepare{out/#1.txt}%
+  \lstinputlisting[style=console]{out/#1.txt}}
 
 % hands-on instructions
 \newenvironment{handson}{%
@@ -95,10 +124,10 @@
 % chapters are numbered within their part: I.4 is chapter 4 of Part I
 \counterwithin*{chapter}{part}
 % room for numbers like II.4 and II.4.1 in the table of contents
-\setlength{\cftchapnumwidth}{2.6em}
-\setlength{\cftsecindent}{2.6em}
+\setlength{\cftchapnumwidth}{3.2em}
+\setlength{\cftsecindent}{3.2em}
 \setlength{\cftsecnumwidth}{3.4em}
-\setlength{\cftsubsecindent}{6.0em}
+\setlength{\cftsubsecindent}{6.6em}
 \setlength{\cftsubsecnumwidth}{4.2em}
 \renewcommand{\thechapter}{\Roman{part}.\arabic{chapter}}
 
@@ -178,9 +207,9 @@ This is not a text to read.  It is a sequence of sessions to work through:
 
 Keep your programs in a repository.  Each session gets its own directory:
 the programs of the first session go into \texttt{code/session01}, those of
-the second into \texttt{code/session02}, and so on.  In Part~II the
-directories carry the chapter number: the programs of Chapter~II.2 go into
-\texttt{code/II-02}.  The file names in this document refer to that
+the second into \texttt{code/session02}, and so on.  In Part~V the
+directories carry the chapter number: the programs of Chapter~V.2 go into
+\texttt{code/V-02}.  The file names in this document refer to that
 layout.
 
 All examples were run with Mojo~1.2.0 on an Apple~M5.  The SME2 part needs
@@ -192,7 +221,7 @@ example.
 
 This document is not written in chronological order.  It is divided into
 parts, and the chapters are numbered within their part: Chapter~I.4 is the
-fourth chapter of Part~I, Chapter~II.5 the fifth of Part~II.  I write about
+fourth chapter of Part~I, Chapter~V.2 the second of Part~V.  I write about
 the things that, in my experience, are relevant, in the order in which they
 become relevant to me.  So a part may get its first chapters while an
 earlier part is still missing some, and some chapters start as sketches.
@@ -201,38 +230,42 @@ first page to the last.
 
 \section*{Roadmap}
 
-Of Part~I, the first six chapters are written, of Part~II the first five.
-The rest is the plan, which will change as the tutorial grows.
+Of Part~I, the first nine chapters are written, of Part~V the first five.
+The rest is the plan, which will change as the tutorial grows.  The parts
+up to Part~IV are single-threaded: first a BLAS and the LAPACK
+factorizations that work on one core.  Threads come after them, and the
+parts after the threads make BLAS and LAPACK multi-threaded.
 
 \begin{description}
-  \item[Part I: Basics.]
-    From hello world to matrix and vector classes for LAPACK.  The
-    toolchain: installation, the build process, assembly
+  \item[Part I: From hello world to vector classes and BLAS Level~1.]
+    The toolchain: installation, the build process, assembly
     (Chapter~\ref{ch:tools}).  First programs (Chapter~\ref{ch:programs}).
     Functions, argument conventions, lists, errors and bounds checks
     (Chapter~\ref{ch:lists}).  Pointers and strides: vectors and matrices
     as in BLAS, transposed and partial matrices as views, lifetimes
-    (Chapter~\ref{ch:pointers}).  Structs: vectors and their views,
-    the life of a value, const-correctness, tracked and untracked views
-    (Chapter~\ref{ch:structs}).  Compile-time parameters: the element
+    (Chapter~\ref{ch:pointers}).  Structs: the design of vectors and their
+    views, the life of a value, const-correctness, tracked and untracked
+    views (Chapter~\ref{ch:structs}).  Compile-time parameters: the element
     type as a parameter, traits as concepts, one struct for the three kinds
-    of vectors, and BLAS on two levels (Chapter~\ref{ch:params}).
-    Still to come: matrices written the same way, classes that make
-    LAPACK-style algorithms convenient without losing direct access, the
-    \texttt{SIMD} type, FMA and several accumulators.
-  \item[Part II: Threads and memory order.]
-    Conceptual, before threads are applied to BLAS and LAPACK in later
-    parts.  What Mojo~1.2 offers (Chapter~\ref{ch:threads-status}).  A
-    thread abstraction of our own (Chapter~\ref{ch:thread}), over POSIX
-    threads, called through the FFI (foreign function interface).  Memory order with two classic lock-free
-    rings (Chapters~\ref{ch:spsc} and~\ref{ch:dropring}).  Special-purpose
-    memory pools: an arena and a lock-free pool of blocks
-    (Chapter~\ref{ch:pools}).  Still to come:
-    master and workers, fork and join, tasks with dependencies, and a wish
-    list for the standard library.
+    of vectors (Chapter~\ref{ch:params}).  Complex numbers: what Mojo
+    offers, what is missing, how they are stored (Chapter~\ref{ch:complex}).
+    BLAS Level~1 on the low level,
+    with pointers and strides, and with the \texttt{SIMD} type, FMA and
+    several accumulators (Chapter~\ref{ch:blas1low}).  BLAS Level~1 on the
+    high level, for the vector classes (Chapter~\ref{ch:blas1high}).  Still
+    to come: a C and a Fortran interface.
+  \item[Part II: Matrices, BLAS Level~2 and~3, LU and Cholesky.]
+    Reference implementations on the low level: \texttt{ger},
+    \texttt{gemv}, \texttt{symv}, \texttt{hemv}, \texttt{trmv},
+    \texttt{trsv}, and \texttt{gemm}, \texttt{symm}, \texttt{hemm},
+    \texttt{trmm}, \texttt{trsm}.  The unblocked LU and Cholesky
+    factorizations on the low level, which show what matrix classes must
+    offer.  Matrix classes for general, triangular, symmetric and Hermitian
+    matrices in full storage, and the blocked LU and Cholesky
+    factorizations with them.
   \item[Part III: GEMM with NEON.]
     A reference GEMM for general strides with a test and a benchmark; Apple
-    Accelerate through the FFI for comparison;
+    Accelerate through the FFI (foreign function interface) for comparison;
     the blocked algorithm with packing, macro and micro kernel; the NEON
     micro kernel with an $8 \times 6$ tile of~$C$ in registers; the driver
     ($C^T = B^T A^T$ for row major~$C$, packing with SIMD, block sizes);
@@ -242,15 +275,47 @@ The rest is the plan, which will change as the tutorial grows.
     outer products and predicates; inline assembly in Mojo; the
     $32 \times 16$ micro kernel for double; partial tiles; the macro kernel
     in streaming mode; single precision with a $32 \times 32$ kernel and
-    transposition through ZA while packing.
-  \item[Part V: Beyond GEMM.]
-    A GEMM for the type bfloat16, and a Cholesky factorization on top of
-    our GEMM, parallel in the style of PLASMA.
+    transposition through ZA while packing; a GEMM for the type bfloat16.
+  \item[Part V: Threads and memory order.]
+    Conceptual, before threads are applied to BLAS and LAPACK in the parts
+    after it.  What Mojo~1.2 offers (Chapter~\ref{ch:threads-status}).  A
+    thread abstraction of our own (Chapter~\ref{ch:thread}), over POSIX
+    threads, called through the FFI.  Memory order with two classic
+    lock-free rings (Chapters~\ref{ch:spsc} and~\ref{ch:dropring}).
+    Special-purpose memory pools: an arena and a lock-free pool of blocks
+    (Chapter~\ref{ch:pools}).  Still to come: master and workers, fork and
+    join, tasks with dependencies, and a wish list for the standard
+    library.
+  \item[Part VI: Multi-threaded BLAS.]
+    Fork and join for the GEMM of Parts~III and~IV, and for the other
+    Level~3 functions on top of it.
+  \item[Part VII: Multi-threaded LAPACK.]
+    Tasks with dependencies, and a Cholesky factorization on top of our
+    GEMM, parallel in the style of PLASMA.
 \end{description}
 
 % ===========================================================================
-\part{From Hello World to Matrix and Vector Classes for LAPACK}
+\part{From Hello World to Vector Classes and BLAS Level~1}
 \label{part:basics}
+
+This part goes from hello world to vector classes and BLAS Level~1, and it
+stops there on purpose.  Vectors already raise all the questions of the
+design: who owns the memory, what a view is and what makes it writable,
+const-correctness, the element type as a parameter, and the two levels of
+BLAS, one with pointers and strides and one with classes.  They raise
+these questions without the complexity of matrices.
+
+Matrix classes look like the next, easy step, but they are not.  BLAS
+needs triangular, symmetric and Hermitian matrices besides the general
+ones, in full, packed or banded storage, and LAPACK uses them in ways that
+a container class would not expect: a function may work on an upper
+triangular matrix in full storage and use the strictly lower triangular
+part as workspace.  So for a triangular matrix in full storage, one
+triangle holds the matrix, and the other one may hold anything.  Such
+rules decide the interface of the matrix classes, and they only become
+visible with the algorithms that need them.  So the matrix classes come in
+Part~II, motivated by the LU and Cholesky factorizations.  For those, the
+BLAS Level~1 of this part, and a few Level~2 functions, are the basis.
 
 \chapter{The Mojo Toolchain}
 \label{ch:tools}
@@ -336,6 +401,7 @@ to it and installs Mojo into the subdirectory \texttt{.pixi}.  The resulting
 file looks like this (\texttt{pixi init} also adds a line with your name
 from your git configuration and an empty section \texttt{[tasks]}):
 
+\lstprepare{../pixi.toml}
 \lstinputlisting[style=plain,title={\small\origtexttt{pixi.toml}}]{../pixi.toml}
 
 A second file, \texttt{pixi.lock}, records the exact versions of all
@@ -594,6 +660,7 @@ only be used with the compiler version that created it.  It saves parsing
 time, not compile time for the machine code.
 
 \section{Generating Assembly}
+\label{sec:genasm}
 
 \texttt{mojo build --emit asm} writes assembly instead of an executable.
 Other values of \texttt{--emit} are \texttt{llvm} (LLVM IR),
@@ -645,10 +712,12 @@ instantiated code of \texttt{print}.
 \end{handson}
 
 \section{Calling Mojo from C}
+\label{sec:callc}
 
 Since \texttt{axpy1} is exported with the C calling convention, we can call
 it from C, as an object file or as a shared library.  The C program:
 
+\lstprepare{../code/session01/use_axpy1.c}
 \lstinputlisting[style=plain,title={\small\origtexttt{session01/use\_axpy1.c}}]{../code/session01/use_axpy1.c}
 
 Linking with the object file:
@@ -746,7 +815,9 @@ What we can see here:
     declaration as in Python.
   \item \texttt{Float64} and \texttt{Float32} are the double and single
     precision types of IEEE~754.
-    \texttt{Int} is a 64~bit signed integer.
+    \texttt{Int} is a signed integer as wide as a pointer (64~bits), like
+    \texttt{std::ptrdiff\_t} in C++, and not the same type as
+    \texttt{Int64}.
   \item A literal like \texttt{1.0} or \texttt{2} is not yet a
     \texttt{Float64} or an \texttt{Int}.  Combined with a variable, it takes
     the type of the variable.  So in \texttt{eps32} the expression
@@ -867,6 +938,7 @@ changes.  Save the new version as \texttt{zeta2\_backward.mojo}:
 Now the error is $1/n$, as it should be.
 
 \subsection{Looking at the Loop}
+\label{sec:loopasm}
 
 How fast can the loop of \texttt{zeta2} be?  Let us look at the machine
 code, as in Chapter~\ref{ch:tools}.  \texttt{zeta2} is not exported, and in
@@ -1294,6 +1366,7 @@ GEMM the computational functions will not raise.  Only the test and
 benchmark programs do, for instance when they parse command line arguments.
 
 \section{Bounds Checks}
+\label{sec:bounds}
 
 \texttt{x[i]} checks whether \texttt{i} is a valid index.  The following
 program reads one element too far.  The index is computed at run time, so
@@ -1434,23 +1507,34 @@ together with the type \texttt{UnsafePointer}.  That is the old name of
 \texttt{Pointer}, and it is deprecated as well.
 
 \section{A Module for Strided Vectors and Matrices}
+\label{sec:blasmodule}
 
 All functions of this session go into a module \texttt{blas.mojo}, which
 the programs import (Section~\ref{sec:modules} explained how modules are
-found):
+found).  The module also has a \texttt{main} that shows how the functions
+are used:
 
 \mojofile{session04/blas.mojo}
+
+\transcript{blas-main}
 
 Line by line:
 
 \begin{itemize}
-  \item \texttt{Ptr} and \texttt{ConstPtr} are names for two pointer types,
+  \item \texttt{PtrFloat64} and \texttt{ImmPtrFloat64} are names for two pointer types,
     defined with \texttt{comptime}.  \texttt{MutPointer} and
     \texttt{ImmPointer} are names for \texttt{Pointer} with a mutable or an
-    immutable origin.  So \texttt{Ptr} corresponds to \texttt{double *} and
-    \texttt{ConstPtr} to \texttt{const double *}.  As in C, a
-    \texttt{Ptr} is converted implicitly to a \texttt{ConstPtr}, and writing
-    through a \texttt{ConstPtr} is an error:
+    immutable origin, not types of their own.  With the same element type
+    and origin, a \texttt{MutPointer} and a \texttt{Pointer} are the same
+    type, and one can be passed where the other is expected.
+    \texttt{Pointer} takes either kind of origin, and its mutability
+    follows from the origin.
+    \texttt{MutPointer} accepts only a mutable origin and
+    \texttt{ImmPointer} only an immutable one; the compiler checks that, so
+    the names state the intent.  So \texttt{PtrFloat64} corresponds to \texttt{double *} and
+    \texttt{ImmPtrFloat64} to \texttt{const double *}.  As in C, a
+    \texttt{PtrFloat64} is converted implicitly to a \texttt{ImmPtrFloat64}, and writing
+    through a \texttt{ImmPtrFloat64} is an error:
 
     \mojofile{session04/imm_error.mojo}
 
@@ -1464,18 +1548,119 @@ Line by line:
     same.  Section~\ref{sec:lifetimes} shows the price.
   \item \texttt{pad} right-aligns a number, so that matrices print as
     tables.  A string has no \texttt{len}: Mojo strings are UTF-8, and the
-    compiler asks whether we mean bytes, code points or visible characters.
-    For digits, \texttt{byte\_length()} is the number of characters.
+    compiler asks whether we mean bytes, code points or visible
+    characters, the grapheme clusters.  Each has a function:
+    \texttt{s.byte\_length()} counts the bytes,
+    \texttt{len(s.codepoints())} the code points and
+    \texttt{len(s.graphemes())} the graphemes.  The counts differ: an
+    \texttt{\"a} has 2~bytes and 1~code point, an \texttt{\'e} written as
+    \texttt{e} with a combining accent has 3~bytes, 2~code points and
+    1~grapheme.  Even the graphemes are not the width on the screen: a
+    Chinese character or an emoji is one grapheme but takes two columns
+    of a terminal.  For that, POSIX has \texttt{wcswidth}; the standard library
+    of Mojo has nothing comparable.  So \texttt{pad} is correct only for
+    ASCII (American Standard Code for Information Interchange), where all
+    counts agree.  For numbers that is enough, and
+    \texttt{byte\_length()} is the only count that does not have to scan
+    the string.
   \item The vector functions are those of Chapter~\ref{ch:lists}, with the
     signatures of BLAS: the length~\texttt{n}, and a pointer and a stride
-    for each vector.  In C we would write \texttt{size\_t} for the length
-    and \texttt{ptrdiff\_t} for the strides.  In Mojo, \texttt{Int} serves
-    for both.
+    for each vector.  In C, lengths are often \texttt{size\_t} and strides
+    \texttt{ptrdiff\_t}; ulmBLAS uses \texttt{ptrdiff\_t} for both.  In
+    Mojo, \texttt{Int} serves for both (see below).
   \item \texttt{init\_matrix} and \texttt{print\_matrix} work with matrices
     with arbitrary strides \texttt{incRow} and \texttt{incCol}.
     \texttt{init\_matrix} numbers the elements row by row, so we can
     recognize every element later.
+  \item \texttt{scal} with $\alpha = 0$ does not multiply, it writes
+    zeros.  That is the convention of BLAS: with $\alpha = 0$, the vector
+    may contain NaN, for instance because its memory was
+    never initialized, and $0 \cdot \mathrm{NaN}$ would be NaN again.  The
+    same holds for $\beta = 0$ in $C \leftarrow \beta C + \alpha A B$: then
+    $C$ is only written, not read.
+  \item A module may have a \texttt{main}.  \texttt{mojo run blas.mojo}
+    runs it; a program that imports the module has its own \texttt{main},
+    and the one of the module is ignored.  Python needs the condition
+    \mbox{\texttt{if \_\_name\_\_ == "\_\_main\_\_"}} for that.
 \end{itemize}
+
+\subsection{One Signed Type for Dimensions and Strides}
+
+A dimension is never negative, so \texttt{size\_t} looks like the right
+type for it.  A stride can be negative, so it has to be
+\texttt{ptrdiff\_t}.  In C++, a typical loop then mixes the two:
+
+\begin{lstlisting}[language=C++]
+for (std::size_t i = 0; i < m; ++i) {
+    for (std::size_t j = 0; j < n; ++j) {
+        A[i * incRow + j * incCol] = 0;
+    }
+}
+\end{lstlisting}
+
+On our machines, \texttt{size\_t} and \texttt{ptrdiff\_t} both have
+64~bits.  Then in \texttt{i * incRow} the stride is converted to
+\texttt{size\_t}, and \texttt{incRow == -1} becomes $2^{64} - 1$.  It
+still works, because the unsigned arithmetic wraps around modulo $2^{64}$,
+just as the address computation does.  But that is a property of the
+platform, not of the language.  The standard guarantees neither that the
+two types have the same size nor that either is as wide as a pointer:
+\texttt{size\_t} only has to hold the size of an object, and
+\texttt{ptrdiff\_t} the difference of two pointers into the same array.
+With the segmented memory of 16-bit x86 processors, a C compiler could
+have 32-bit pointers (segment and offset), a 16-bit \texttt{size\_t},
+because no object was larger than a segment, and a 32-bit
+\texttt{ptrdiff\_t}.  Then \texttt{i * incRow} is computed in
+\texttt{ptrdiff\_t}, because a signed type that can represent all values
+of the unsigned type wins.  So whether the mixed arithmetic is signed or
+unsigned depends on the platform.
+
+Such platforms are not only history.  A GPU has several address spaces,
+and on NVIDIA GPUs a pointer into the fast shared memory can have 32~bits
+while a generic pointer has 64, the near and far pointers of 16-bit x86
+again.  Mojo has this in the type: \texttt{Pointer} has a parameter
+\texttt{address\_space}.  And CHERI (Capability Hardware Enhanced RISC
+Instructions, with RISC (reduced instruction set computer)), which Arm
+has built in silicon as the Morello prototype, has 128-bit pointers with
+a 64-bit \texttt{size\_t}.  Code that relies on the sizes of these
+types works on today's machines by luck.  In Mojo, \texttt{Int} keeps the
+question out of our code.
+
+\texttt{-Wsign-conversion} warns about the mixed arithmetic, and the
+natural fix for the warning is a cast:
+
+\begin{lstlisting}[language=C++]
+A[(std::ptrdiff_t)i * incRow + (std::ptrdiff_t)j * incCol] = 0;
+\end{lstlisting}
+
+That should make no difference, but in an exercise of the lecture it did:
+with GCC (GNU Compiler Collection), a submission was measurably slower and failed the benchmark, in
+the test with \texttt{incRow == -1}.  The reason: a converted unsigned
+value is no longer an index that simply grows by one in every iteration,
+because the conversion of a value above \texttt{PTRDIFF\_MAX} is defined
+by the implementation.  The optimizer loses the simple relation between
+the counter and the address and uses a less optimized loop.  Only the
+unusual strides suffer: for the usual layouts, with \texttt{incCol == 1} or
+\texttt{incRow == 1}, the compiler generates separate fast versions of the
+loop anyway.  The fix is a signed counter, with the conversion moved out of
+the loop:
+
+\begin{lstlisting}[language=C++]
+for (std::ptrdiff_t i = 0; i < (std::ptrdiff_t)m; ++i) {
+    for (std::ptrdiff_t j = 0; j < (std::ptrdiff_t)n; ++j) {
+        A[i * incRow + j * incCol] = 0;
+    }
+}
+\end{lstlisting}
+
+A signed counter cannot overflow without undefined behavior, so the
+compiler may assume that it does not, and the address is again a simple
+function of the counter.  Hence the rule of ulmBLAS: one signed type,
+\texttt{std::ptrdiff\_t}, for dimensions, indices and strides, and no
+mixing.  In Mojo the question does not arise: lengths (\texttt{len(x)}),
+indices and strides are all \texttt{Int}, a signed integer as wide as a
+pointer.  Mojo defines the overflow of \texttt{Int} (it wraps around), but
+the loops of this tutorial never come near it.
 
 \section{Views of a Vector}
 
@@ -1622,9 +1807,28 @@ Mojo it is a compile-time error:
 \transcript{alloc-error}
 
 An \texttt{Allocation} cannot simply be destroyed at its last use; it must
-be passed to \texttt{dealloc}.  Still, a \texttt{List} is more convenient,
-and that is what mojo-gemm uses: lists own the matrices and the
-buffers, and the computing functions get pointers.
+be passed to \texttt{dealloc}.  A \texttt{List} is more convenient when
+the number of elements changes, and mojo-gemm uses lists for its
+buffers.  The vectors of the next chapter have a fixed length, so they
+use \texttt{alloc}: a \texttt{List} would carry a capacity that they never
+need.
+
+\texttt{alloc} does not initialize the memory, just like \texttt{malloc}.
+A first experiment can be misleading: memory that is new from the
+operating system is zero, because the system must not pass on the data of
+other processes.  Memory that was used before is not:
+
+\mojofile{session04/alloc_reuse.mojo}
+
+\transcript{alloc-reuse}
+
+The second block contains $5 \cdot 10^{-324}$, the bit pattern~1, the
+smallest subnormal number.  These are not our values but whatever the
+allocator left there; another system may show other values, or zeros
+again by chance.  Memory from \texttt{alloc} may contain anything,
+including NaN, and must be written before it is read.  That is the
+situation for which \texttt{scal} with $\alpha = 0$ writes zeros instead
+of multiplying (Section~\ref{sec:blasmodule}).
 
 \section{Exercises}
 
@@ -1671,38 +1875,77 @@ types in Mojo, one after the other.  On the
 way we meet structs with fields and methods, special methods with names
 like \texttt{\_\_init\_\_}, and \emph{traits} that state what a type can
 do.  We will run into the lifetime problem of Chapter~\ref{ch:pointers}
-again, and into the question of const-correctness.  The programs of this
-session go into \texttt{code/session05}.
+again, and into the question of const-correctness.
+
+We develop the vector in steps.  Each step gets its own directory,
+\texttt{code/session05/step01}, \texttt{step02}, and so on, and starts as
+a copy of the previous one.  The module is called \texttt{vector.mojo} in
+every step, so the programs that use it stay the same, and we can compare
+two designs side by side.  The programs that are not about the vector go
+directly into \texttt{code/session05}.
 
 \section{A Vector That Owns Its Elements}
 
 \begin{handson}
-Create \texttt{code/session05}, and type the module \texttt{vector.mojo}
-and the program \texttt{vector\_demo.mojo}.
+Create \texttt{code/session05/step01}, and type the module
+\texttt{vector.mojo} and the program \texttt{vector\_demo.mojo}.
 \end{handson}
 
-\mojofile{session05/vector.mojo}
+\mojofile{session05/step01/vector.mojo}
 
-\mojofile{session05/vector_demo.mojo}
+\mojofile{session05/step01/vector_demo.mojo}
 
 \transcript{vector-demo}
 
 \begin{itemize}
   \item A \texttt{struct} has \emph{fields}, declared with \texttt{var} and
-    a type.  A \texttt{DenseVector} has its length and a \texttt{List} with
-    the elements.
+    a type.  A \texttt{DenseVector} has a pointer to the elements and its
+    length, 16~bytes in all.
+  \item The names in parentheses after the name of the struct are
+    \emph{traits}.  A trait is a set of requirements, similar to a
+    concept in C++20 (the C++ standard of 2020).  \texttt{Sized} requires
+    a method \texttt{\_\_len\_\_} (next item), and \texttt{len} accepts
+    every \texttt{Sized} type.  \texttt{Movable} means that a
+    \texttt{DenseVector} can be moved with \texttt{\^{}}.  (In Mojo~1.2 a
+    struct is movable even without this declaration, as long as its
+    fields are; Chapter~\ref{ch:spsc} shows how to forbid it.)  It cannot
+    be copied: a vector can be large, and copying it should not happen by
+    accident:
+
+    \mojofile{session05/step01/copy_error.mojo}
+
+    \transcript{gecopy-error}
+  \item Mojo, like Python, has no \texttt{private}.  By convention, a name
+    that starts with \texttt{\_} is not meant to be used outside the
+    struct; the compiler does not check it.  In C++ the fields would be
+    \texttt{private}, and a method \texttt{length()} would give the
+    length.  In Mojo, \texttt{\_\_len\_\_} does that, and \texttt{len(x)}
+    calls it, as for a \texttt{List}.
+  \item The memory comes from \texttt{alloc} (Section~\ref{sec:alloc}).
+    \texttt{unsafe\_leak()} consumes the \texttt{Allocation} and returns
+    its pointer: from then on the compiler no longer insists on
+    \texttt{dealloc}, and the vector is responsible for the memory.
+    \texttt{\_\_deinit\_\_} is the destructor, \texttt{\textasciitilde
+    DenseVector()} in C++, and \texttt{unsafe\_free()} gives the memory
+    back (the next sections look at destructors more closely).  This is
+    a vector as in C, with \texttt{malloc} and \texttt{free}, or as a
+    C++ class with a \texttt{double *} member written before C++11 (the
+    C++ standard of 2011).  A
+    \texttt{List} would also work, but a vector does not grow, and a
+    \texttt{List} carries a capacity for growing.  A class should not
+    carry what it does not need.
   \item \texttt{\_\_init\_\_} is the constructor, and
     \texttt{DenseVector(5)} calls it.  The argument convention
     \texttt{out} means: at the start, \texttt{self} is not initialized,
     and at the end every field must be.  The compiler checks that:
 
-    \mojofile{session05/init_error.mojo}
+    \mojofile{session05/step01/init_error.mojo}
 
     \transcript{init-error}
 
     In C++ a forgotten \texttt{int} member would simply contain garbage.
-    The check is about the fields, not about the elements of the list:
-    they are uninitialized, as in \texttt{iota} of
+    The check is about the fields, not about the elements: they are
+    uninitialized, as in \texttt{iota} of
     Chapter~\ref{ch:lists}, until \texttt{init\_vector} writes them.
   \item Methods get \texttt{self} as an explicit first argument, as in
     Python.  By default it is immutable (the convention \texttt{imm}), so
@@ -1715,18 +1958,111 @@ and the program \texttt{vector\_demo.mojo}.
   \item \texttt{init\_vector} and \texttt{print\_vector} are ordinary
     functions with the argument conventions of Chapter~\ref{ch:lists}:
     \texttt{init\_vector} changes its argument and takes it \texttt{mut}.
-  \item The name in parentheses after the name of the struct is a
-    \emph{trait}.  A trait is a set of requirements, similar to a concept
-    in C++20.  \texttt{Movable} means that a \texttt{DenseVector} can be
-    moved with \texttt{\^{}}.  (In Mojo~1.2 a struct is movable even
-    without this declaration, as long as its fields are;
-    Chapter~\ref{ch:spsc} shows how to forbid it.)  It cannot be copied: a vector can be large,
-    and copying it should not happen by accident:
-
-    \mojofile{session05/copy_error.mojo}
-
-    \transcript{gecopy-error}
 \end{itemize}
+
+\section{Comparing Two Designs}
+\label{sec:designs}
+
+In the first step the memory management is in our hands: the constructor
+takes the pointer out of the \texttt{Allocation}, and the destructor must
+free it.  In C++ today, the memory would be kept in a
+\texttt{std::unique\_ptr<double[]>}, which frees it in its own destructor:
+RAII (resource acquisition is initialization).  In Mojo the
+\texttt{Allocation} is such an owner.  So the second step keeps it as a
+field.
+
+When is a new design better?  Our criterion: it must have at least one
+advantage, and it must not cost performance.  The advantage here is the
+cleaner memory management.  The cost cannot be measured with a
+benchmark: a difference of an instruction or two disappears in the
+noise.  Instead we look at the assembly code.  Ideally, it is identical.
+
+\begin{handson}
+Copy \texttt{step01} to \texttt{step02}, and change \texttt{vector.mojo}
+in \texttt{step02}.
+\end{handson}
+
+\mojofile{session05/step02/vector.mojo}
+
+\begin{itemize}
+  \item \texttt{\_\_deinit\_\_} passes the allocation to
+    \texttt{dealloc}.  Without a destructor, the struct would not
+    compile: an \texttt{Allocation} must be passed to \texttt{dealloc},
+    and a struct with such a field must say where that happens.
+  \item \texttt{data(i)} gives a pointer to element~$i$, like
+    \texttt{x.data() + i} for a \texttt{std::vector} in C++.  The
+    pointer from \texttt{unsafe\_ptr()} carries the origin of the
+    allocation, and it is immutable, because \texttt{self} is immutable
+    and so is everything reached through it, including the elements.
+    The two casts make it a \texttt{PtrFloat64}: mutable, and not
+    tracked by the compiler, as in Section~\ref{sec:blasmodule}.  Mojo
+    cannot overload a method on the mutability of \texttt{self}, so there
+    is no pair like \texttt{double *data()} and \texttt{const double
+    *data() const} in C++; Section~\ref{sec:const} comes back to this.
+\end{itemize}
+
+For the comparison, a program calls the constructor, the destructor and
+the element access in functions of their own.  \texttt{@no\_inline}
+keeps them as functions in the assembly
+(Section~\ref{sec:loopasm}):
+
+\begin{handson}
+Type \texttt{asm\_test.mojo} in \texttt{step01}, and copy it to
+\texttt{step02}.  Type the script \texttt{asm.sh} in
+\texttt{code/session05}.
+\end{handson}
+
+\mojofile{session05/step01/asm_test.mojo}
+
+\mojofile{session05/asm.sh}
+
+In \texttt{step01}, the script gives:
+
+\transcript{asm-step01}
+
+\begin{itemize}
+  \item A \texttt{DenseVector} travels in two registers: the pointer in
+    \texttt{x0}, the length in \texttt{x1}.  \texttt{make} returns it
+    there, the other functions get it there.
+  \item \texttt{make} checks that the length is not negative
+    (\texttt{tbnz}), calls the allocator of the Mojo runtime, and checks
+    the result for a null pointer (\texttt{cbz}).
+  \item \texttt{destroy} is a single jump to the function that frees
+    the memory.
+  \item The loops of \texttt{fill} and \texttt{sum} are what we would
+    write by hand: \texttt{str d0, [x9], \#8} stores an element and
+    increments the pointer, and \texttt{ldr} loads in the same way.
+\end{itemize}
+
+In \texttt{step02}, we compare with it:
+
+\transcript{asm-step02}
+
+\texttt{make} has one more instruction: \texttt{mov x2, x19} copies the
+length into a third register.  The \texttt{Allocation} knows the number of
+its elements, and the vector stores the length a second time.  It is now
+24~bytes, and \texttt{fill} and \texttt{sum} get the length in
+\texttt{x2} instead of \texttt{x1}.  Otherwise the code is the same:
+\texttt{data(i)} with its casts costs nothing.  But the new design
+carries what it does not need.
+
+The third step removes the field \texttt{\_length}:
+
+\begin{handson}
+Copy \texttt{step02} to \texttt{step03}, and change \texttt{vector.mojo}
+in \texttt{step03}.
+\end{handson}
+
+\mojofile{session05/step03/vector.mojo}
+
+\transcript{asm-step03}
+
+\texttt{diff} prints nothing: the assembly is identical to that of the
+first step.  The third step has the advantage and costs nothing, so we
+accept it, and the following steps build on it.  Note how the
+convention of the previous section paid off: because the code outside
+the struct uses only \texttt{len(x)} and \texttt{x[i]}, removing a field
+changed nothing there.
 
 \section{The Life of a Value}
 
@@ -1743,7 +2079,12 @@ reports it shows us:
     \texttt{copy} a keyword-only argument, so the copy constructor does not
     collide with other constructors.  \texttt{b.copy()} calls it.  If a
     struct does not define one, the compiler generates one that copies the
-    fields.
+    fields.  The name \texttt{copy} is not a matter of style, as
+    \texttt{other} or \texttt{rhs} would be in C++: in Mojo the keyword
+    makes the constructor the copy constructor.  With
+    \texttt{other: Self} the program still compiles, but
+    \texttt{b.copy()} calls the generated copy constructor, and ours is
+    only called as \texttt{Tracer(other=b)}.  The compiler does not warn.
   \item \texttt{\_\_deinit\_\_} is the destructor, \texttt{\textasciitilde
     Tracer()} in C++.  The convention \texttt{deinit} says that
     \texttt{self} is being destroyed.  Older code calls it
@@ -1835,29 +2176,48 @@ see in Section~\ref{sec:const}.
 A view consists of a pointer, a length and a stride, like the vectors of
 Chapter~\ref{ch:pointers}.  The names of the methods are those of
 hpc1-lib: \texttt{block(i)} is the part from element~$i$ on,
-\texttt{dim(n)} the first $n$ elements.  We extend the module, under a new
-name:
+\texttt{dim(n)} the first $n$ elements.  Step four extends the module of
+step three:
 
-\mojofile{session05/view.mojo}
+\begin{handson}
+Copy \texttt{step03} to \texttt{step04}, and extend \texttt{vector.mojo}.
+Type \texttt{view\_demo.mojo}.
+\end{handson}
+
+\mojofile{session05/step04/vector.mojo}
 
 \begin{itemize}
   \item \texttt{@fieldwise\_init} is a \emph{decorator}.  It generates the
     constructor that takes one argument per field, in their order.
+  \item The fields of the view start with \texttt{\_} as well, and
+    \texttt{len(v)} gives the length of a view \texttt{v}.
   \item Copying a view is as cheap as copying a pointer, and the copy
     refers to the same elements.  So the view is
     \texttt{ImplicitlyCopyable}: \texttt{var w = v} copies it, as for an
     \texttt{Int}.
-  \item The view does not change when an element changes, so its
-    \texttt{\_\_setitem\_\_} takes an immutable \texttt{self}.
-  \item \texttt{view()} of a \texttt{DenseVector} has an immutable
-    \texttt{self}, so the pointer of its list is immutable too.
-    \texttt{unsafe\_mut\_cast[True]()} makes it mutable.  We will come
-    back to that.
-  \item \texttt{init\_vector} and \texttt{print\_vector} now take views,
-    so they work for whole vectors and for parts of them.
+  \item A view is like a reference to the elements: its type says that
+    they can be written.  The view itself does not change when an element
+    changes, so \texttt{\_\_setitem\_\_} takes an immutable
+    \texttt{self}.  An immutable view is like a \texttt{double * const}
+    in C: the pointer is fixed, the elements are not.
+  \item \texttt{view()} is a special case of \texttt{block()}: the block
+    from element~0 on.
+  \item \texttt{init\_vector} and \texttt{print\_vector} take views, so
+    they work for whole vectors and for parts of them.  For a vector
+    \texttt{x}, we do not want to write \texttt{x.view()} in every call.
+    So the view has a constructor marked \texttt{@implicit}: where a
+    \texttt{DenseVectorView} is expected, the compiler converts a
+    \texttt{DenseVector} with it.  It takes the
+    vector with \texttt{mut}, so only a mutable vector converts.
+  \item hpc1-lib solves this with forwarding references
+    (\texttt{template <typename V> void init(V \&\&x)}), which bind to
+    vectors and to temporary views alike.  Mojo has no such argument
+    convention: \texttt{mut} does not accept a temporary such as
+    \texttt{x.block(3)}, and \texttt{ref} binds it as immutable.  The
+    implicit conversion gives the same convenience.
 \end{itemize}
 
-\mojofile{session05/view_demo.mojo}
+\mojofile{session05/step04/view_demo.mojo}
 
 \transcript{view-demo}
 
@@ -1865,11 +2225,15 @@ The last line should start with \texttt{1.0}.  This is the problem of
 Section~\ref{sec:lifetimes} again: the last use of \texttt{x} is
 \texttt{x.view()} in the last line, so \texttt{x} is destroyed after the
 view is created, but before \texttt{print\_vector} runs.  The first element
-is read from freed memory.
+is read from freed memory.  With \texttt{print\_vector(x)} in the last
+line it would be the same, only harder to see: the call looks as if it
+passed \texttt{x}, but it passes the view, and the conversion is the last
+use of \texttt{x}.  In C++, a temporary lives until the end of the full
+expression, and the vector at least as long.
 
 \begin{handson}
 Add the line \texttt{\_ = x} at the end of \texttt{main}.  Now the last line
-prints \texttt{1.0 2.0 3.0 4.0 5.0 1.0 2.0 3.0}.
+prints \texttt{1.0 2.0 3.0 1.0 2.0 3.0 7.0 8.0 9.0 10.0}.
 \end{handson}
 
 The documentation calls this ``explicit lifetime extension'': assigning a
@@ -1881,57 +2245,81 @@ of the scope of every vector that we pass to functions only through
 views.  Inside a function, arguments are not a problem: an argument belongs
 to the caller and lives at least until the function returns.
 
-There is also a way to let the compiler enforce the end of the lifetime.  A
-type can declare that it has no implicit destructor:
-
-\mojofile{session05/vector_explicit.mojo}
-
-\transcript{vector-explicit}
-
-Such a value can only be destroyed by an explicit call of a method with a
-\texttt{deinit self}, here \texttt{x\^{}.free()}.  With that line at the
-end of \texttt{main} the program compiles, and the vector lives until
-there.  We stay with \texttt{\_ = x}, which is shorter.
+A forgotten \texttt{\_ = x} is not an error: the program compiles and
+reads freed memory.  In Section~\ref{sec:free} the compiler takes over
+this check.
 
 \section{Const-Correctness}
 \label{sec:const}
 
-The cast in \texttt{view()} has a consequence:
+The signature of a function is part of its documentation, and the last
+line of defence: even without a comment, it should say what the function
+does with its arguments, without the need to read the implementation.
+Step four fails at that twice.  \texttt{print\_vector} only reads, but its
+argument is a \texttt{DenseVectorView}, and \texttt{x[0] = 42.0} would
+compile in it.  And a function that gets a vector read-only can still
+write it (the program goes into \texttt{step04}):
 
-\mojofile{session05/const_hole.mojo}
+\mojofile{session05/step04/const_hole.mojo}
 
 \transcript{const-hole}
 
-\texttt{harmless} gets \texttt{x} read-only, and changes it anyway.
-\texttt{unsafe\_mut\_cast} is what \texttt{const\_cast} is in C++.  In the
-classes of the lecture, and in hpc1-lib, a \texttt{const} vector only gives
-read-only views; without that
-rule, const-correctness could not be guaranteed.  In Mojo, an argument with
-the default convention \texttt{imm} is what a \texttt{const} reference is in
-C++, so we do the same: \texttt{view()} gets \texttt{mut self}, and a new
-method \texttt{const\_view()} returns a \texttt{DenseVectorConstView}, a
-view with a \texttt{ConstPtr} and without \texttt{\_\_setitem\_\_}.  This
-is the final module of this session:
-
-\mojofile{session05/densevector.mojo}
+\texttt{block()} works with an immutable \texttt{self}, because
+\texttt{data()} returns a mutable pointer even then.  Through the
+\texttt{Allocation}, immutability would cover the elements as well; the
+cast to a mutable pointer in \texttt{data()} gives it up, as a
+\texttt{double *data() const} would in C++.  In the classes of the
+lecture, and in hpc1-lib, a \texttt{const} vector only gives read-only
+views; without that rule, const-correctness could not be guaranteed.  In
+Mojo, an argument with the default convention \texttt{imm} is what a
+\texttt{const} reference is in C++, so we do the same:
 
 \begin{itemize}
-  \item The constructor marked \texttt{@implicit} converts a writable view
-    into a read-only view where one is expected, as C converts a
-    \texttt{double *} into a \texttt{const double *}.  Printing and the dot
-    product only read, so the arguments of \texttt{print\_vector} and
-    \texttt{dot} are read-only views.  Still,
-    \texttt{print\_vector(x.view())} works.
-  \item The views of a \texttt{DenseVectorConstView} are read-only too.
+  \item A third type, \texttt{DenseVectorConstView}, has an
+    \texttt{ImmPtrFloat64} and no \texttt{\_\_setitem\_\_}.  A function
+    that only reads takes such a view.
+  \item \texttt{data()}, \texttt{view()}, \texttt{block()} and
+    \texttt{dim()} of \texttt{DenseVector} take \texttt{mut self}.  For
+    any vector, \texttt{const\_data()} returns an
+    \texttt{ImmPtrFloat64}.
+  \item Vectors and writable views convert implicitly into read-only
+    views, as C converts a \texttt{double *} into a \texttt{const double
+    *}.  Only a mutable vector converts into a writable view.
 \end{itemize}
 
-\mojofile{session05/const_demo.mojo}
+This is the fifth step:
+
+\begin{handson}
+Copy \texttt{step04} to \texttt{step05}, and change \texttt{vector.mojo}.
+\end{handson}
+
+\mojofile{session05/step05/vector.mojo}
+
+\begin{itemize}
+  \item The signatures now say it: \texttt{init\_vector} writes,
+    \texttt{print\_vector} and \texttt{dot} only read.  Still,
+    \texttt{print\_vector(x)} and \texttt{dot(x, x)} work for vectors,
+    for writable views and for immutable vectors.
+  \item The views of a \texttt{DenseVectorConstView} are read-only too.
+    For a read-only part of an immutable vector \texttt{x}, we call the
+    implicit constructor explicitly and take the block of its result, as
+    in \texttt{DenseVectorConstView(x).block(1)}.  In C++, a cast to
+    \texttt{const~DenseVector~\&} does the same, and
+    the name of the type says that from here on, only reading is
+    possible.
+  \item The interface is minimal.  It is enough for algorithms that work
+    element by element.  The views no longer have a \texttt{view()}: a
+    view is already a view.  The blocked algorithms of later chapters will
+    need more: the pointer and the stride of every kind of vector.
+\end{itemize}
+
+\mojofile{session05/step05/const_demo.mojo}
 
 \transcript{const-demo}
 
 And what was possible before is now a compile-time error:
 
-\mojofile{session05/const_error.mojo}
+\mojofile{session05/step05/const_error.mojo}
 
 \transcript{const-error}
 
@@ -1960,9 +2348,145 @@ like \texttt{double * const}: the view cannot be changed, its elements can.
 A function that only reads states that with the type
 \texttt{DenseVectorConstView}.
 
+\section{Chains of Views}
+\label{sec:chains}
+
+Every call in a chain like \texttt{x.block(2).dim(3)} creates a view.  Does
+the compiler combine them into one?  We ask the assembly again.  The script
+\texttt{asm.sh} of Section~\ref{sec:designs} also takes a program and the
+names of its functions as arguments.
+
+\begin{handson}
+Type \texttt{chain.mojo} in \texttt{step05}, and look at the assembly of
+its five functions.
+\end{handson}
+
+\mojofile{session05/step05/chain.mojo}
+
+\transcript{chain-asm}
+
+\begin{itemize}
+  \item A view comes in the registers \texttt{x0}, \texttt{x1} and
+    \texttt{x2} (length, pointer, stride), and the result goes back in the
+    same registers.  Passing a view costs no memory access.  The offsets
+    \texttt{a}, \texttt{b}, \texttt{c} are in \texttt{x3} to \texttt{x5}.
+  \item With constant offsets, the chain and the single block both take
+    three instructions.  They differ only in how the pointer is computed:
+    $8 \cdot \mathit{inc} + 16 \cdot \mathit{inc}$ against
+    $24 \cdot \mathit{inc}$.
+  \item With variable offsets, the chain costs more.  \texttt{blocks}
+    multiplies every offset by the stride and adds it to the pointer,
+    three \texttt{mul}.  \texttt{block\_sum} adds the offsets first and
+    multiplies once.  LLVM does not turn $a \cdot \mathit{inc} + b \cdot
+    \mathit{inc}$ into $(a+b) \cdot \mathit{inc}$ for the pointer; for the
+    lengths it combines the differences.  Clang does the same in C; see
+    below.
+  \item \texttt{block\_dim} costs as much as a single method for the
+    elements $i, \dots, i+n-1$ would: \texttt{dim} replaces only the length,
+    and only one offset is computed.  So a combination of \texttt{block}
+    and \texttt{dim} costs nothing; two offsets in one chain do.
+  \item A view is computed once per block, outside the inner loops, and
+    every further \texttt{block} in a chain costs one \texttt{mul} and one
+    \texttt{add}.  It would matter only inside an inner loop.
+\end{itemize}
+
+For integers, LLVM does compute $(a+b+c) \cdot \mathit{inc}$.  The same
+offset in C, once as an integer and once added to a pointer:
+
+\lstprepare{../code/session05/offsets.c}
+\lstinputlisting[style=plain,title={\small\origtexttt{session05/offsets.c}}]{../code/session05/offsets.c}
+
+\transcript{offsets-ir}
+
+The first four lines are \texttt{offset}, the others \texttt{pointer};
+\texttt{\%0}, \texttt{\%1}, \dots{} are the arguments in their order.  The
+integer offset becomes two \texttt{add} and one \texttt{mul}.  The
+pointer does not: in C, \texttt{+} is left-associative, so
+\texttt{p + a * inc + b * inc + c * inc} is
+\texttt{((p + a * inc) + b * inc) + c * inc}, the same chain as
+\texttt{block(a).block(b).block(c)}.  A pointer plus an offset is a
+\texttt{getelementptr} instruction, not an \texttt{add}.  The rule that
+turns $x \cdot \mathit{inc} + y \cdot \mathit{inc}$ into $(x + y) \cdot
+\mathit{inc}$ looks for an \texttt{add} of two products.  Here every
+product goes into its own \texttt{getelementptr}, and the next one takes
+the previous pointer, not the previous offset.  LLVM merges such a chain
+into one \texttt{getelementptr} when the offsets are constants, as in
+\texttt{blocks\_const}, but not with variable offsets.  So we write the sum
+in integers ourselves: \texttt{p + (a + b + c) * inc} in C,
+\texttt{y.block(a + b + c)} for a view.
+
+\section{Releasing a Vector Explicitly}
+\label{sec:free}
+
+With \texttt{\_ = x} we keep a vector alive by hand, and nothing reminds us
+to do it.  A type can instead declare that it has no implicit destructor at
+all.  Then the compiler insists that every vector is released by an
+explicit call, and that call is the last use of the vector.  This is
+\texttt{malloc} and \texttt{free} of step one again, but now the compiler
+checks that no path through the function misses the \texttt{free}.
+
+\begin{handson}
+Copy \texttt{step05} to \texttt{step06}, and change \texttt{DenseVector}
+in \texttt{vector.mojo}.  Only these lines change:
+\end{handson}
+
+\transcript{free-diff}
+
+\begin{itemize}
+  \item Every struct has the trait \texttt{Deinitable} by default: its
+    values are destroyed implicitly after their last use.
+    \texttt{not Deinitable} opts out of it.  The string after
+    \texttt{else} is the error message for a forgotten release.
+  \item \texttt{free} takes \texttt{deinit self}, like
+    \texttt{\_\_deinit\_\_}.  It is the destructor under a name of our
+    choice, and it is called explicitly, as \texttt{x\^{}.free()}.  The
+    \texttt{\^{}} transfers \texttt{x} to the method, so \texttt{x} cannot
+    be used after the call.
+\end{itemize}
+
+\mojofile{session05/step06/free_demo.mojo}
+
+\transcript{free-demo}
+
+The conversion in \texttt{print\_vector(x)} is no longer the last use of
+\texttt{x}; the call of \texttt{free} is.  A forgotten \texttt{free} is a
+compile-time error, also on a path that leaves the function early, here
+through an error:
+
+\mojofile{session05/step06/free_error.mojo}
+
+\transcript{free-error}
+
+With a \texttt{try} around \texttt{check(x)} and \texttt{x\^{}.free()} in
+its \texttt{finally} block, \texttt{error\_path} compiles.
+
+Does the explicit release cost anything?  The program
+\texttt{asm\_test.mojo} came along with every copy of the directory.
+
+\begin{handson}
+In \texttt{asm\_test.mojo} of \texttt{step06}, replace \texttt{pass} in
+\texttt{destroy} by \texttt{x\^{}.free()}.  Run the script in
+\texttt{step05}, then in \texttt{step06}, and compare.
+\end{handson}
+
+\transcript{asm-step06}
+
+The diff is empty.  In both steps, \texttt{destroy} is a single jump to
+the function that frees the memory.  By the criterion of
+Section~\ref{sec:designs} we accept the step: forgetting the release is now
+a compile-time error, and the code is the same.
+
+The compiler does not check the order.  A view used after
+\texttt{x\^{}.free()} reads freed memory, like the pointer that
+\texttt{get()} of a \texttt{std::unique\_ptr} returned before a
+\texttt{reset()}.  Our views are untracked, and like iterators of a
+\texttt{std::vector}, they come with a rule that the user must know: a view
+must not outlive its vector.
+
 \section{Tracked Views}
 
-Our views have untracked pointers, and we keep the owners alive by hand.
+Our views have untracked pointers, and we keep the owners alive by hand,
+with \texttt{\_ = x} or with \texttt{free()}.
 A view can also track its origin.  Like \texttt{List[Float64]}, a struct can
 have a compile-time parameter in square brackets, and here the parameter is
 an origin:
@@ -1993,6 +2517,119 @@ same.  That is why mojo-gemm, and this tutorial, uses untracked pointers in
 views and in the computing functions, and keeps the owners alive in the
 calling code.
 
+\subsection{Readers and Writers}
+
+Does the compiler refuse the call because \texttt{axpy} writes to
+\texttt{y}?  No: it looks only at the values passed, never at the body of
+the function.  A \texttt{dot(x: View, y: View)} that only reads gets the
+same error for \texttt{dot(v.dim(4), v.block(4))}, because both views have
+a mutable origin.  A \texttt{View} is a writer wherever it goes.
+
+The rule is the one from Chapter~\ref{ch:lists}: many readers or one
+writer.  To make the views readers, we add a second view type whose origin
+is immutable, and let a \texttt{View} convert to it implicitly:
+
+\mojofile{session05/tracked_const.mojo}
+
+\begin{itemize}
+  \item \texttt{ImmOrigin} is the immutable counterpart of
+    \texttt{MutOrigin}, and \texttt{ImmOrigin(o)} is the immutable version
+    of the origin \texttt{o}.
+  \item The constructor has a parameter of its own, the origin \texttt{o}
+    of its argument, which the compiler infers (the next chapter explains
+    such parameters).  Its result type is not \texttt{Self} but
+    \texttt{ConstView[ImmOrigin(o)]}: it is computed from the type of the
+    argument.  So the const view refers to the same value as the view; it
+    is still tracked, but only for reading.
+\end{itemize}
+
+Now \texttt{dot} gets two readers, and the call compiles:
+
+\mojofile{session05/tracked_const_demo.mojo}
+
+\transcript{tracked-const-demo}
+
+For \texttt{axpy} with a read-only \texttt{x}, one reader and one writer
+remain, and the compiler still refuses:
+
+\mojofile{session05/tracked_const_error.mojo}
+
+\transcript{tracked-const-error}
+
+The error shows that the converted view still carries the origin of
+\texttt{x}: an untracked view would cause no error.  So the const view helps
+functions that only read, like \texttt{dot} or the norms.  It does not help
+\texttt{scal}, \texttt{axpy}, GEMM, or any other function that writes into
+one block of a matrix while reading another: the compiler knows origins,
+not index ranges.
+
+\section{The Convention \texttt{ref}}
+\label{sec:ref}
+
+The table of conventions in Section~\ref{sec:ownership} has one line that
+we have not used yet: \texttt{ref x: T}.  Like \texttt{imm} and
+\texttt{mut}, it passes a reference to the caller's value.  The
+difference: the caller decides whether the reference is mutable.
+\texttt{ref x} is short for \texttt{ref[o] x}, with an origin~\texttt{o}
+that the compiler infers from the argument, as it infers the parameter of
+\texttt{axpy} above.  A function can also return a reference, with
+\texttt{-> ref[...]} and the arguments the result may refer to:
+
+\mojofile{session05/ref_demo.mojo}
+
+\transcript{ref-demo}
+
+\texttt{larger(a, b) = 0.0} assigns to~\texttt{b} through the returned
+reference.  In C++, a template with \texttt{auto \&\&x} adapts to its
+argument in the same way.  Where the arguments are immutable, as in
+\texttt{show}, so is the reference, and an assignment does not compile:
+
+\mojofile{session05/ref_imm_error.mojo}
+
+\transcript{ref-imm-error}
+
+The origin of the result must be the origin of what is returned, and
+origins are precise.  A function that returns the field~\texttt{p.a}
+declares \texttt{-> ref[p.a]}; one that returns the element
+\texttt{x[0]} of a list declares \texttt{-> ref[x[0]]}, because the
+elements lie in memory of their own.  \texttt{ref[p]} or \texttt{ref[x]}
+does not compile.
+
+\subsection{\texttt{origin\_of} in a Signature}
+
+What \texttt{origin\_of(x)} means in a signature depends on the convention
+of~\texttt{x}.  With \texttt{imm} or \texttt{mut}, the function gets a
+reference of its own, with an origin of its own, and
+\texttt{origin\_of(x)} names that one, not the variable of the caller.  No
+caller can produce a pointer with this origin:
+
+\mojofile{session05/origin_error.mojo}
+
+\transcript{origin-error}
+
+Both types in the message say~\texttt{x}, but they are two origins: the
+variable~\texttt{x} of \texttt{main} and the argument~\texttt{x} of
+\texttt{foo}.  With \texttt{ref}, \texttt{origin\_of(x)} is the origin of
+the caller's value.  Then the aliasing rule applies, as for the tracked
+views: a mutable reference to~\texttt{x} and a mutable pointer into
+\texttt{x} in one call are refused:
+
+\mojofile{session05/ref_alias_error.mojo}
+
+\transcript{ref-alias-error}
+
+Where the list is immutable, \texttt{ref} binds an immutable reference,
+\texttt{unsafe\_ptr()} returns an immutable pointer, and two immutable
+references may alias:
+
+\mojofile{session05/ref_pointer.mojo}
+
+\transcript{ref-pointer}
+
+For the computing functions of this tutorial nothing changes: they take
+untracked pointers, and the caller is responsible for aliasing, as in
+BLAS.
+
 Our three structs work only for \texttt{Float64}, and much of their code
 exists two or three times.  The next chapter makes the element type a
 parameter and writes the three kinds of vectors as one struct, as the
@@ -2006,17 +2643,19 @@ way.
     message, and run \texttt{view\_demo.mojo} with and without
     \texttt{\_ = x}.
   \item Add \texttt{scal(alpha, x)} and \texttt{axpy(alpha, x, y)} to
-    \texttt{densevector.mojo}.  Which arguments are views, which are
+    \texttt{vector.mojo} of \texttt{step06}.  Which arguments are views, which are
     const views?  Call \texttt{axpy} with two parts of the same vector.
   \item Make the three types \texttt{Writable}, so that \texttt{print(x)}
     works.  The trait requires a method
     \texttt{write\_to(self, mut writer: Some[Writer])}, which writes with
     \texttt{writer.write(...)}.  Write the code once, in the const view,
-    and let the other types write their \texttt{const\_view()}.
+    and let the other types convert themselves into a const view.
   \item Make \texttt{DenseVector} \texttt{Copyable} instead of
-    \texttt{Movable}.  Copy a vector with \texttt{copy()}, change the copy
-    and check that the original is unchanged.  Who wrote the copy
-    constructor?
+    \texttt{Movable}.  The compiler refuses to generate a copy
+    constructor, because an \texttt{Allocation} cannot be copied.  Write
+    one that allocates new memory and copies the elements.  What would
+    the generated copy constructor of a C++ class with a
+    \texttt{double *} member do instead?
 \end{enumerate}
 
 % ===========================================================================
@@ -2084,6 +2723,103 @@ The \texttt{Float32} sum stops at $1.6447253$: from some $k$ on, the terms
 are smaller than half the distance between two \texttt{Float32} numbers
 near the sum, and adding them changes nothing.  This is the stagnation of
 Section~\ref{sec:stagnate}, which \texttt{Float32} reaches much earlier.
+
+\subsection{How \texttt{DType} and \texttt{Scalar} Are Defined}
+\label{sec:dtype}
+
+In a C compiler, \texttt{double} is built in: the parser sees the keyword,
+and the compiler creates its own internal object for the type.  Mojo has
+almost no built-in types.  The compiler knows the types of MLIR, and the
+standard library wraps them in structs.  Shortened, from
+\texttt{builtin/dtype.mojo} and \texttt{simd.mojo} of the standard library:
+
+\begin{lstlisting}[style=mojo]
+struct DType(...):
+    var _mlir_value: __mlir_type.`!kgen.dtype`
+    comptime float64 = DType(
+        mlir_value=__mlir_attr.`#kgen.dtype.constant<f64> : !kgen.dtype`
+    )
+
+struct SIMD[dtype: DType, length: SIMDLength](...):
+    comptime _mlir_type = __mlir_type[
+        `!kgen.simd<`, Self.length._mlir_value, `, `,
+        Self.dtype._mlir_value, `>`
+    ]
+    var _mlir_value: Self._mlir_type
+
+    def __add__(self, rhs: Self) -> Self:
+        return Self(
+            mlir_value=__mlir_op.`pop.add`(self._mlir_value, rhs._mlir_value)
+        )
+
+comptime Scalar = SIMD[_, length=1]
+comptime Float64 = Scalar[DType.float64]
+comptime Int = Scalar[DType.int]
+\end{lstlisting}
+
+\begin{itemize}
+  \item \texttt{DType} is an ordinary struct with one field, a value of the
+    MLIR type \texttt{!kgen.dtype}.  \texttt{DType.float64} is a constant
+    defined inside the struct; it holds the MLIR constant \texttt{f64}.
+    It is like an \texttt{enum}, but the compiler can compute with it at
+    compile time like with any other value:
+    \texttt{dtype.is\_floating\_point()}, comparisons, or
+    \texttt{comptime if dtype == DType.float32}.  C++ needs type traits
+    such as \texttt{std::is\_floating\_point\_v<T>} for that.
+  \item \texttt{SIMD} is a struct with two parameters.  Its only field has
+    a type that is built from the parameter values: for
+    \texttt{SIMD[DType.float64, 1]} it is the MLIR type
+    \texttt{!kgen.simd<1, f64>}.  A struct with parameters is a factory
+    for types.  The compiler evaluates it at compile time, and the same
+    parameter values give the same type.
+  \item The operations are ordinary methods: \texttt{a + b} calls
+    \texttt{a.\_\_add\_\_(b)}, the \texttt{operator+} of C++.
+    \texttt{\_\_add\_\_} applies the MLIR operation \texttt{pop.add} to the
+    fields, and the translation to LLVM turns it into an \texttt{fadd} for
+    \texttt{f64}.  \texttt{SIMD} defines all arithmetic and comparison
+    operators this way; \texttt{\_\_add\_\_} stands for them.
+  \item \texttt{SIMD[\_, length=1]} binds only the second parameter; the
+    \texttt{\_} leaves the first one open.  So \texttt{Scalar} has one
+    open parameter, the \texttt{DType}, and \texttt{Scalar[DType.float64]}
+    binds it.  \texttt{Float64} is \texttt{SIMD[DType.float64, 1]}, and
+    even \texttt{Int} is a SIMD vector of length one.  (In the source,
+    the~1 is written as an MLIR constant, because \texttt{SIMDLength} is a
+    struct.)
+\end{itemize}
+
+In C++, the open parameter is a template parameter of an
+\texttt{enum} type, a value and not a \texttt{typename}:
+
+\begin{lstlisting}[style=plain]
+enum class DType { int8, float32, float64 };
+template <DType dt, int n> struct SIMD { /* storage for dt and n */ };
+template <DType dt> using Scalar = SIMD<dt, 1>;
+using Float64 = Scalar<DType::float64>;
+\end{lstlisting}
+
+The storage of the C++ \texttt{SIMD} would need a trait that maps
+\texttt{DType::float64} to \texttt{double}.  In Mojo, MLIR does that with
+\texttt{!kgen.simd<1, f64>}.
+
+\begin{handson}
+Define your own \texttt{Scalar} and \texttt{Float64}:
+\end{handson}
+
+\mojofile{session06/scalar.mojo}
+
+\transcript{scalar}
+
+\begin{itemize}
+  \item \texttt{MyScalar2} names its parameter, like the C++ alias
+    template.  With \texttt{\_} the parameter keeps the name it has in
+    \texttt{SIMD}, \texttt{dtype}.
+  \item A \texttt{Scalar} with an open parameter can be the type of an
+    argument.  Then \texttt{describe} is generic, and the compiler infers
+    the \texttt{DType} from the argument, as for \texttt{T} in
+    \texttt{zeta2}.
+  \item Types are compile-time values as well, and they can be compared:
+    \texttt{MyFloat64} and \texttt{Float64} are the same type.
+\end{itemize}
 
 \section{A Vector with a Parameter}
 
@@ -2190,6 +2926,7 @@ template.  In the next chapter we add a trait \texttt{Matrix} and
 overload functions such as \texttt{print} on the two traits.
 
 \section{One Struct for Three Kinds of Vectors}
+\label{sec:onestruct}
 
 The views need the parameter \texttt{T} too.  With three structs, every
 method such as \texttt{block} or \texttt{dim} would exist twice or three
@@ -2212,11 +2949,15 @@ whether they can be changed.  Three combinations get names, as with
 \end{center}
 
 \begin{handson}
-Type the module.  It replaces \texttt{densevector.mojo} of
-Chapter~\ref{ch:structs}.
+Type the module in \texttt{code/session06/step01}.  It replaces
+\texttt{vector.mojo} of the last step of Chapter~\ref{ch:structs}.  As in
+Chapter~\ref{ch:structs}, the module will develop in steps; the
+programs that use it go into the same directory.  \texttt{traits.mojo}
+stays in \texttt{code/session06}, and \texttt{mojo run -I ..} finds it
+there.
 \end{handson}
 
-\mojofile{session06/densevector.mojo}
+\mojofile{session06/step01/densevector.mojo}
 
 New are the conditions after \texttt{where}, the names inside the struct,
 and the way the elements are stored.
@@ -2253,9 +2994,24 @@ and the way the elements are stored.
     \texttt{DenseVector}, the second one creates views.  There are two
     \texttt{\_\_setitem\_\_}: one with \texttt{mut self} for the owning
     vector, one with an immutable \texttt{self} for the writable view.  The
-    const view has none.  \texttt{view()} needs \texttt{mut self} and a
-    mutable vector, and \texttt{block} and \texttt{dim} exist only for
-    views.  \texttt{const\_view()} exists for all three.
+    const view has none.
+  \item \texttt{block} and \texttt{dim} exist twice as well.  For a view
+    they return a view of the same kind.  For an owning vector they return
+    a writable view and take \texttt{mut self}, so they exist only for a
+    mutable vector, as in step five of Chapter~\ref{ch:structs}.
+    \texttt{view()} exists only for the owning vector; it is
+    \texttt{block(0)}.  Methods cannot be overloaded on \texttt{mut self}
+    versus \texttt{self} (Section~\ref{sec:const}), but on
+    \texttt{where} conditions they can: for each combination of the
+    parameters, only one \texttt{block} exists.
+  \item The owning vector has the field \texttt{inc} too, and it is always
+    1.  The compiler does not know that, so the owning \texttt{block}
+    passes the constant 1.  The offset of \texttt{x.block(i)} is then a
+    shift, and it needs one \texttt{mul} less than
+    \texttt{x.view().block(i)} would with \texttt{inc}.
+  \item A read-only view of any vector is \texttt{DenseVectorConstView(x)}:
+    the implicit conversion, called explicitly.  The compiler infers
+    \texttt{T} from \texttt{x}.
   \item Three constructors are marked \texttt{@implicit}.  They convert a
     writable view into a const view, a vector into a const view, and a
     \emph{mutable} vector into a writable view.  The last one takes its
@@ -2265,18 +3021,38 @@ and the way the elements are stored.
   \item The fourth combination, \texttt{owning} and not \texttt{mut}, has
     no name, and the condition of the first constructor makes sure that no
     such vector can be created.
-  \item The type of a field cannot depend on a condition.  With a
-    \texttt{List} as in Chapter~\ref{ch:structs}, every view would carry an
-    empty list.  So the owning vector allocates its memory as in
-    Section~\ref{sec:alloc}, and, like \texttt{new T[length]} in
-    session~14, it does not initialize the elements.  \texttt{unsafe\_leak()} turns the
-    \texttt{Allocation} into a plain pointer; from then on we are
-    responsible for the memory.  \texttt{\_\_deinit\_\_} frees it.
-  \item \texttt{comptime if} is decided at compile time, like
-    \texttt{if constexpr} in C++.  For a view, the destructor is empty, and
-    a view does not free memory that it does not own.  The owning vector
-    cannot be copied, so the memory is not freed twice.  If it is moved,
-    the pointer moves with it.
+  \item All three kinds store a pointer, and the owning vector has no
+    \texttt{Allocation} field as in Chapter~\ref{ch:structs}.  The type
+    of a field may depend on a parameter (Section~\ref{sec:complexvec}
+    uses that), but the compiler checks the traits of the field for all
+    parameter values.  An \texttt{Allocation} for the owner and a pointer
+    for the views give ``\texttt{field 'storage' has non-'Deinitable'
+    type}''.
+    \texttt{unsafe\_leak()} consumes the \texttt{Allocation} and returns
+    its pointer, like \texttt{release()} of a \texttt{std::unique\_ptr}:
+    the compiler no longer insists on \texttt{dealloc}, and the vector is
+    responsible for the memory.  \texttt{free()} frees it with
+    \texttt{unsafe\_free()}.  Like \texttt{new T[length]} in session~14,
+    the constructor does not initialize the elements.
+  \item \texttt{Deinitable where not owning} is a conditional
+    conformance as well: views are destroyed implicitly, and an owning
+    vector must be released with \texttt{x\^{}.free()}, as in
+    Section~\ref{sec:free}.  The opt-out \texttt{not Deinitable} cannot
+    have a condition (``\texttt{'not' conformance does not support a
+    'where' clause}''), so the condition says when the trait holds.  The
+    message for a forgotten \texttt{free()} is then the compiler's own:
+    ``\texttt{type 'DenseVectorBase' does not conditionally conform to
+    'Deinitable' for these parameters}''.
+  \item \texttt{free} exists only for the owning vector, so a view does not
+    free memory that it does not own.  The owning vector cannot be copied,
+    so the memory is not freed twice.  If it is moved, the pointer moves
+    with it.
+  \item In C++, the one destructor of session~14 decides with
+    \texttt{if constexpr (!isview)}.  Mojo has the same construct,
+    \texttt{comptime if}, decided at compile time, and we will use it
+    later.  Here the conditional conformance does more: for a view nothing
+    has to be called, and for an owning vector the call cannot be
+    forgotten.
   \item The compiler does not use the \texttt{where} condition inside the
     method.  In \texttt{\_\_setitem\_\_} it does not conclude from
     \texttt{where Self.mut} that \texttt{Self.mut} is \texttt{True}, so
@@ -2300,9 +3076,10 @@ Side by side with the class template of session~14:
   \texttt{static\_assert(isview)} in a constructor
     & \texttt{where not Self.owning} \\
   \texttt{if constexpr (!isview)} in the destructor
-    & \texttt{comptime if Self.owning} \\
+    & \texttt{Deinitable where not owning}, and \texttt{free()} with
+    \texttt{where Self.owning} \\
   \texttt{block(i)} and \texttt{block(i) const}
-    & \texttt{block(i)}, returns \texttt{Self} \\
+    & \texttt{block(i)} twice, with \texttt{where} conditions \\
   \texttt{template <typename T> using Name = ...}
     & \texttt{comptime Name[T: DType] = ...} \\
   \bottomrule
@@ -2317,20 +3094,23 @@ Side by side with the class template of session~14:
     chosen.  A \texttt{where} condition removes the method from the
     candidates, and the error message names the condition at the call.
   \item The \texttt{const} overload of \texttt{block} cannot be written in
-    Mojo (Section~\ref{sec:const}).  So, as in Chapter~\ref{ch:structs},
-    the type of a view decides whether its parts are writable.
+    Mojo (Section~\ref{sec:const}).  A read-only owning vector has no
+    \texttt{block}; its read-only parts come from
+    \texttt{DenseVectorConstView(x).block(i)}.  So, as in
+    Chapter~\ref{ch:structs}, the type of a view decides whether its parts
+    are writable.
 \end{itemize}
 
 \section{Using the Vectors}
 
-\mojofile{session06/densevector_demo.mojo}
+\mojofile{session06/step01/densevector_demo.mojo}
 
 \transcript{dv-demo}
 
 \begin{itemize}
   \item \texttt{init\_vector} takes a \texttt{DenseVectorView[T]}.  It gets
     the vector \texttt{x} itself, through the implicit conversion, and a
-    part of it, \texttt{x.view().block(3)}.  The compiler infers \texttt{T}
+    part of it, \texttt{x.block(3)}.  The compiler infers \texttt{T}
     through the conversion.
   \item A view returned by \texttt{block} is a temporary value, and
     \texttt{init\_vector} still writes into it.  The argument is immutable,
@@ -2349,7 +3129,7 @@ Side by side with the class template of session~14:
 The rules of Chapter~\ref{ch:structs} still hold, and the compiler checks
 them.  The following program breaks each rule once:
 
-\mojofile{session06/guard_errors.mojo}
+\mojofile{session06/step01/guard_errors.mojo}
 
 \transcript{guard-errors}
 
@@ -2357,32 +3137,536 @@ Only the lines with \texttt{error} or a violated condition are shown; the
 complete output also lists the candidates that the compiler tried.  In order,
 the program writes into a read-only vector, takes a writable view of it,
 and passes it to \texttt{init\_vector}.  Then it copies an owning vector,
-writes into a const view, takes a writable view of a const view, asks an
-owning vector for a block, passes a const view where a writable view is
-expected, and mixes \texttt{Float64} and \texttt{Float32}.
+writes into a const view, asks a const view for \texttt{view()}, passes a
+const view where a writable view is expected, and mixes \texttt{Float64} and \texttt{Float32}.
 Where a \texttt{where} condition is violated, the message names it.
 
 Compared with Chapter~\ref{ch:structs}, nothing changed for the code that
-uses the vectors.  But now there is only one
-\texttt{block}, one \texttt{dim} and one \texttt{\_\_getitem\_\_}, and they
-work for every element type.  This is the pattern for the matrices of the
-next chapter.
+uses the vectors.  But now there is only one \texttt{\_\_getitem\_\_},
+one \texttt{block} and one \texttt{dim} for all views, and they work for
+every element type.  This is the pattern for the matrices of
+Part~II.
 
-\section{Two Levels of BLAS}
+\section{Exercises}
+
+\begin{enumerate}
+  \item Change \texttt{zeta2} so that it sums backwards, from $n$ down
+    to~$1$, and compare the \texttt{Float32} result with the one above.
+  \item Write \texttt{asum}, the sum of the absolute values, once for every
+    \texttt{Vector}, and call it with a \texttt{DenseVector}, a view and a
+    \texttt{UnitVector}.
+  \item Add a method \texttt{stride(k)} for views that returns the view of
+    every $k$-th element, as hpc1-lib does.  Which parameter values does it
+    need in its \texttt{where} condition?
+  \item Remove \texttt{and Self.mut} from the condition of the first
+    constructor.  Create a vector of the type
+    \texttt{DenseVectorBase[DType.float64, True, False]}, and change its
+    elements.  What went wrong, and why did the
+    condition prevent it?
+  \item Change \texttt{write\_to} so that \texttt{print(x)} writes the
+    vector in brackets, as \texttt{print} does for a \texttt{List}:
+    \texttt{[1.0, 2.0, 3.0]}.
+\end{enumerate}
+
+% ===========================================================================
+\chapter{Complex Numbers}
+\label{ch:complex}
+% ===========================================================================
+
+BLAS and LAPACK come in four precisions: \texttt{s} and \texttt{d} for
+real numbers in single and double precision, \texttt{c} and \texttt{z} for
+complex numbers.  \texttt{zaxpy} is the \texttt{axpy} for complex numbers
+in double precision, and Hermitian matrices exist only for complex
+numbers.  C has \texttt{double complex} since C99 (the C standard of
+1999), C++ has \texttt{std::complex<double>}, Fortran has
+\texttt{COMPLEX*16}.  In Mojo, complex numbers come from the module
+\texttt{std.complex} of the standard library.  This chapter shows what it
+offers, what it does not offer, and how complex numbers are stored.  The
+programs go into \texttt{code/session07}.
+
+\section{\texttt{ComplexFloat64}}
+
+\begin{handson}
+Type and run \texttt{complex\_demo.mojo}.
+\end{handson}
+
+\mojofile{session07/complex_demo.mojo}
+
+\transcript{complex-demo}
+
+\begin{itemize}
+  \item \texttt{ComplexFloat64} is \texttt{ComplexSIMD[DType.float64, 1]}:
+    a struct with the two fields \texttt{re} and \texttt{im}, each a
+    \texttt{SIMD[DType.float64, 1]}, that is, a \texttt{Float64}.  The
+    standard library defines it as \texttt{Scalar} is defined
+    (Section~\ref{sec:dtype}): \texttt{ComplexScalar} is a
+    \texttt{ComplexSIMD} of length~1, with the \texttt{DType} still open,
+    and \texttt{ComplexFloat64} binds it.
+  \item The operators are methods, as for \texttt{SIMD}:
+    \texttt{\_\_add\_\_}, \texttt{\_\_mul\_\_}, \texttt{\_\_truediv\_\_},
+    \texttt{\_\_neg\_\_}, \texttt{\_\_eq\_\_}.  \texttt{\_\_mul\_\_} uses
+    fused multiply-adds.  A complex number can be multiplied by a real one,
+    from both sides.
+  \item \texttt{conj()} is the conjugate, \texttt{norm()} the absolute
+    value, \texttt{squared\_norm()} its square.
+  \item \texttt{print} writes a negative imaginary part as
+    \texttt{+ -1.0i}, and leaves out an imaginary part~0:
+    $2 + 0i$ is printed as \texttt{2.0}.
+\end{itemize}
+
+\section{What Is Missing}
+
+Some things that \texttt{std::complex} offers are not there:
+
+\mojofile{session07/complex_error.mojo}
+
+\transcript{complex-error}
+
+\begin{itemize}\raggedright
+  \item There is no \texttt{+=}: the struct has no \texttt{\_\_iadd\_\_}.
+    \texttt{s = s + z} works.
+  \item A real number is not converted into a complex one, so
+    \texttt{z + 1.0} is an error.  \texttt{z + ComplexFloat64(1, 0)}
+    works.  Only the multiplication has a version for a real factor.
+  \item The builtin \texttt{abs} requires the trait \texttt{Absable}, and
+    \texttt{ComplexSIMD} does not have it.  \texttt{std.complex} has an
+    \texttt{abs} of its own for complex numbers.  But a function imported
+    from a module hides the builtin function with the same name:
+\end{itemize}
+
+\mojofile{session07/complex_abs.mojo}
+
+\transcript{complex-abs}
+
+{\raggedright After \texttt{from std.complex import abs}, \texttt{abs} is
+the one for complex numbers only, and \texttt{abs(Float64(-2.5))} no
+longer compiles.  Section~\ref{sec:overloading} comes back to that: a
+module is a closed set of overloads.  So we write \texttt{z.norm()}, or the
+qualified name \texttt{std.complex.abs(z)} after
+\texttt{import std.complex}.\par}
+
+\section{How Complex Numbers Are Stored}
+\label{sec:complexlayout}
+
+\begin{handson}
+Type and run \texttt{complex\_layout.mojo}.
+\end{handson}
+
+\mojofile{session07/complex_layout.mojo}
+
+\transcript{complex-layout}
+
+\begin{itemize}
+  \item A \texttt{ComplexFloat64} takes 16~bytes, the real part first.  In
+    a list, the numbers follow each other, so real and imaginary parts
+    alternate: $1, 2, 3, 4, 5, 6$ for $1 + 2i$, $3 + 4i$, $5 + 6i$.  This is
+    the layout of C, C++ and Fortran, and of BLAS.  So a pointer to the
+    elements of a complex vector can be passed to a C or Fortran function
+    as it is.  \texttt{unsafe\_bitcast[Float64]()} reinterprets the pointer,
+    like a \texttt{reinterpret\_cast<double *>} in C++.
+  \item A \texttt{ComplexSIMD} with two elements is different: its field
+    \texttt{re} is a SIMD vector of the two real parts, its field
+    \texttt{im} one of the two imaginary parts.  In memory, the real parts
+    come first: $1, 2, 3, 4$ for $1 + 3i$, $2 + 4i$.  So a SIMD vector of
+    complex numbers cannot be loaded from a complex vector in memory as it
+    is.  \texttt{deinterleave()} splits a SIMD vector of real numbers
+    into the elements with even and with odd index: loaded as four real
+    numbers, $1 + 2i$ and $3 + 4i$ give the real parts $1, 3$ and the
+    imaginary parts $2, 4$.
+\end{itemize}
+
+\section{The Absolute Value of a Complex Number}
+
+$|3 \cdot 10^{200} + 4 \cdot 10^{200} i| = 5 \cdot 10^{200}$ is an ordinary
+\texttt{Float64}:
+
+\mojofile{session07/complex_norm.mojo}
+
+\transcript{complex-norm}
+
+\texttt{norm()} computes $\sqrt{\mathit{re}^2 + \mathit{im}^2}$ as it
+stands, and the squares overflow, the problem of \texttt{nrm2}
+(Section~\ref{sec:nrm2}).  \texttt{hypot} from \texttt{std.math} avoids
+it, and so does \texttt{std::abs} for a \texttt{std::complex} in C++.  For
+BLAS, which must not overflow where the result does not, \texttt{norm()} is
+not good enough.  BLAS uses the absolute value less often than one would
+think, though: \texttt{izamax} and \texttt{dzasum} use
+$|\mathrm{Re}\, z| + |\mathrm{Im}\, z|$ instead, which is cheaper and
+cannot overflow.
+
+\section{Complex Vectors}
+\label{sec:complexvec}
+
+The vectors of Chapter~\ref{ch:params} hold \texttt{Scalar[T]}.  For
+complex numbers we follow hpc1-lib: the element type may be complex, and
+every view carries a flag that says whether it shows the elements or
+their conjugates.  The high level of BLAS passes this flag on to the low
+level (Chapter~\ref{ch:blas1high}).  Our criterion of
+Section~\ref{sec:designs} applies: real vectors must not get slower.
+
+\begin{handson}
+Copy \texttt{code/session06/step01} to \texttt{step02}, and change
+\texttt{densevector.mojo}.
+\end{handson}
+
+\mojofile{session06/step02/densevector.mojo}
+
+\begin{itemize}
+  \item The new parameter \texttt{complex} chooses the element type
+    \texttt{E}: \texttt{ComplexScalar[T] if complex else Scalar[T]} is a
+    type computed at compile time, like \texttt{std::conditional\_t} in
+    C++.  The names \texttt{DenseVector}, \texttt{DenseVectorView} and
+    \texttt{DenseVectorConstView} get \texttt{complex} as a parameter with
+    the default \texttt{False}, so \texttt{DenseVector[DType.float64]}
+    is the real vector as before, and
+    \texttt{DenseVector[DType.float64, complex=True]} the complex one.
+  \item The flag is the field \texttt{\_conj}.  Its type is
+    \texttt{Bool} for complex elements and the empty struct
+    \texttt{\_NoConj} for real ones, which takes no space.  In hpc1-lib,
+    \texttt{Mixin\_Conj<false>} does the same: no field, and a
+    \texttt{conj()} that is always \texttt{false}.
+  \item Inside \texttt{comptime if Self.complex}, the compiler does not
+    conclude that \texttt{Self.Conj} is \texttt{Bool} or that
+    \texttt{Self.E} is complex, as it does not use \texttt{where}
+    conditions inside methods (Section~\ref{sec:onestruct}).
+    \texttt{rebind[Bool](self.\_conj)} states the type the value has in
+    this branch, like \texttt{unsafe\_mut\_cast} states the mutability.
+  \item \texttt{conj()} returns the flag, \texttt{conjugate()} the
+    conjugated view, as in hpc1-lib.  \texttt{conjugate()} exists only for
+    complex elements, and for an owning vector only if it is mutable, like
+    \texttt{block}.  \texttt{block}, \texttt{dim} and the implicit
+    conversions keep the flag.
+  \item A conjugated view shows $\bar x_i$, and \texttt{x[i] = v} stores
+    $\bar v$, so that \texttt{x[i]} is \texttt{v} afterwards.  hpc1-lib
+    distinguishes the two: \texttt{at(i)} conjugates, \texttt{x(i)} gives
+    the stored element.
+  \item \texttt{\_\_getitem\_\_} exists twice, for real and for complex
+    elements.  The trait \texttt{Vector} requires a
+    \texttt{Scalar[dtype]}, and with only one \texttt{\_\_getitem\_\_} that
+    returns \texttt{Self.E}, \texttt{Vector where not complex} is refused:
+    the compiler does not reduce \texttt{Self.E} to \texttt{Scalar[T]}
+    under the condition.  So complex vectors are not a \texttt{Vector},
+    and \texttt{Sized} has to be listed on its own: without it,
+    \texttt{len(x)} would not compile for complex vectors.
+  \item Inside the struct, \texttt{self[i]} is ambiguous: the compiler
+    lacks the ``evidence'' for either condition.  So \texttt{write\_to}
+    calls \texttt{\_apply\_conj} directly.
+\end{itemize}
+
+\begin{handson}
+Type and run \texttt{complex\_vector\_demo.mojo} in \texttt{step02}.
+\end{handson}
+
+\mojofile{session06/step02/complex_vector_demo.mojo}
+
+\transcript{complex-vector-demo}
+
+Do real vectors pay for this?  \texttt{asm\_test.mojo} has four functions
+on real vectors: a block, a loop that writes, a loop that reads, and a
+single element.
+
+\begin{handson}
+Type \texttt{asm\_test.mojo} in \texttt{step01}, and copy it to
+\texttt{step02}.  Run \texttt{asm.sh} with it in \texttt{step01}, then in
+\texttt{step02}, and compare.  The symbol names differ by the new
+parameter, so we cut them off.
+\end{handson}
+
+\mojofile{session06/step01/asm_test.mojo}
+
+\transcript{asm-dv-step01}
+
+\transcript{asm-dv-step02}
+
+The diff is empty: for real vectors, the new step produces the same
+instructions, and a view still has 24~bytes.  We accept it.
+
+\section{Exercises}
+
+\begin{enumerate}\raggedright
+  \item Write a function \texttt{add\_to(mut s, z)} for complex numbers
+    that does what \texttt{s += z} would do.
+  \item Compute $\sum_{k=1}^{n} (k + i)^{-2}$ for $n = 1000$ with
+    \texttt{ComplexFloat64} and with \texttt{ComplexSIMD[DType.float32, 1]}.
+  \item Write \texttt{cabs(z)} with \texttt{hypot}, and compare it with
+    \texttt{z.norm()} for $z = 10^{-200} (3 + 4i)$.
+  \item Load the four real numbers of $1 + 2i$ and $3 + 4i$ from a list into
+    a \texttt{SIMD[DType.float64, 4]}, split them with
+    \texttt{deinterleave()}, and build a
+    \texttt{ComplexSIMD[DType.float64, 2]} from the two halves.
+\end{enumerate}
+
+% ===========================================================================
+\chapter{BLAS Level~1 on the Low Level}
+\label{ch:blas1low}
+% ===========================================================================
+
+BLAS Level~1 consists of the operations on vectors: $x \leftrightarrow
+y$, $x \leftarrow \alpha x$, $y \leftarrow x$, $y \leftarrow y + \alpha x$,
+$x^T y$, and three functions that compute a number from one vector.  The
+lecture, and hpc1-lib, implement BLAS on two levels.  The low level works
+with pointers, lengths and strides, as in Chapter~\ref{ch:pointers} (in
+hpc1-lib under \texttt{hpc/ulmblas}).  The high level gets vectors and
+matrices, checks their dimensions, and calls the low level
+(\texttt{hpc/matvec}).  This chapter is about the low level, the next one
+about the high level.
+
+The low level needs little of Mojo: functions, pointers and the element
+type as a parameter, no structs, no views, no lifetimes.  Whoever knows
+how to write such a function in C can write it in Mojo, and C code can be
+ported almost line by line.  That makes it the level at which experts in
+HPC can contribute without first learning how the classes are designed.
+And everything else is built on it: the high level of the next chapter, the
+C and Fortran interface, and the matrix algorithms of Part~II.  The
+programs go into \texttt{code/session08}.
+
+\section{The Module \texttt{ulmblas.mojo}}
+
+\begin{handson}
+Type the module \texttt{ulmblas.mojo}.
+\end{handson}
+
+\mojofile{session08/ulmblas.mojo}
+
+\begin{itemize}
+  \item \texttt{DataPtr[T]} and \texttt{ImmDataPtr[T]} are names with a
+    parameter.  The parameter is a
+    \texttt{DType}, a value such as \texttt{DType.float64}, not a type; the
+    element type is \texttt{Scalar[T]}, and \texttt{Float64} is
+    \texttt{Scalar[DType.float64]}.  With \texttt{T: AnyType} and the
+    element type~\texttt{T}, the name would fit a pointer to anything,
+    also to a \texttt{List}.  With \texttt{T: DType}, it fits only pointers
+    to numbers, the data BLAS works with.  A function can narrow it further
+    with a condition after its signature, such as
+    \texttt{where T.is\_floating\_point()}.
+  \item The arguments come in the order of BLAS: the length, the scalars,
+    then every vector as a pointer and its stride.  A vector that is only
+    read is an \texttt{ImmDataPtr}.  A \texttt{DataPtr} converts into an
+    \texttt{ImmDataPtr} implicitly, as a \texttt{double *} into a
+    \texttt{const double *} in C.
+  \item \texttt{asum} and \texttt{nrm2} exist only for floating-point
+    types: \texttt{where T.is\_floating\_point()}.  Called with
+    \texttt{Int32} elements, they give a ``violated constraint''.
+  \item \texttt{scal} with $\alpha = 0$ writes zeros and does not read
+    $x$, as in Chapter~\ref{ch:pointers}.  \texttt{axpy} with $\alpha = 0$
+    returns at once and does not touch $y$, as in the reference BLAS.
+  \item \texttt{iamax} returns the index of the \emph{first} element with
+    the largest absolute value.  It counts from~0, as C does and as CBLAS
+    (the C interface of BLAS) does; the Fortran BLAS counts from~1.  For $n = 0$ there is no such
+    element, and we return $-1$.
+  \item \texttt{dot} has a second loop for unit strides, with SIMD vectors.
+    Section~\ref{sec:fastdot} explains it.
+  \item The second half of the module has the same functions for complex
+    elements; Section~\ref{sec:complexlevel1} explains it.
+\end{itemize}
+
+\section{A Test with Strides}
+
+\begin{handson}
+Type and run \texttt{level1\_demo.mojo}.
+\end{handson}
+
+\mojofile{session08/level1_demo.mojo}
+
+\transcript{level1-demo}
+
+\begin{itemize}
+  \item \texttt{ptr} returns the pointer to the elements of a list, for
+    every element type.  The compiler infers \texttt{T} from the type of
+    the list: \texttt{List[Float64]} is \texttt{List[Scalar[DType.float64]]}
+    (Section~\ref{sec:dtype}).
+  \item \texttt{x} contains $-6$ and $6$, two elements with the largest
+    absolute value.  \texttt{iamax} returns the index of the first one.
+  \item With the stride~2, the elements $x_0$, $x_2$ and $x_4$ form a
+    vector of length~3.  \texttt{copy} and \texttt{axpy} give
+    $y = 3\cdot(1, 3, 5)$, and the dot product is
+    $1 \cdot 3 + 3 \cdot 9 + 5 \cdot 15 = 105$.  After \texttt{scal} and
+    \texttt{swap}, these three elements of \texttt{x} are $(1.5, 4.5,
+    7.5)$, and \texttt{y} holds their old values.
+\end{itemize}
+
+\section{A Norm Without Overflow}
+\label{sec:nrm2}
+
+The Euclidean norm $\|x\|_2 = \sqrt{x^T x}$ looks like a job for
+\texttt{dot}.  But the squares can overflow or underflow even if the norm
+itself is an ordinary number:
+
+\mojofile{session08/nrm2_demo.mojo}
+
+\transcript{nrm2-demo}
+
+$(3 \cdot 10^{200})^2 = 9 \cdot 10^{400}$ is larger than the largest
+\texttt{Float64}, about $1.8 \cdot 10^{308}$, and becomes \texttt{inf};
+$(3 \cdot 10^{-200})^2$ is smaller than the smallest positive
+\texttt{Float64}, about $4.9 \cdot 10^{-324}$, and becomes~0.
+\texttt{nrm2} keeps \texttt{scale}, the largest $|x_i|$ so far, and
+\texttt{ssq}, so that $\mathit{scale}^2 \cdot \mathit{ssq}$ is the sum of the
+squares so far.  Every quotient $|x_i| / \mathit{scale}$ is at most~1, so
+nothing overflows, and nothing that matters underflows.  The price is a
+division per element, and a result that can differ in the last bit:
+$4.9999999999999995 \cdot 10^{200}$ is one ulp below $5 \cdot 10^{200}$.
+Newer versions of the reference BLAS use an algorithm by Blue instead, with
+three accumulators for small, medium and large values and without a
+division per element.
+
+\section{Complex Vectors}
+\label{sec:complexlevel1}
+
+\begin{handson}
+Type and run \texttt{complex\_level1\_demo.mojo}.
+\end{handson}
+
+\mojofile{session08/complex_level1_demo.mojo}
+
+\transcript{complex-level1-demo}
+
+\begin{itemize}
+  \item Every function exists twice: for a \texttt{DataPtr[T]} and for a
+    \texttt{ComplexDataPtr[T]}.  The compiler chooses by the type of the
+    pointers (Section~\ref{sec:overloading}).  In BLAS, a prefix in the
+    name says the type, \texttt{daxpy} and \texttt{zaxpy}; here the
+    arguments say it.
+  \item Complex vectors need the conjugate: \texttt{dotc} computes
+    $\bar x^T y$, \texttt{dotu} computes $x^T y$, as \texttt{zdotc} and
+    \texttt{zdotu} in BLAS.  \texttt{acxpy}, $y \leftarrow y + \alpha \bar
+    x$, and \texttt{copy} with the flag \texttt{conjX} have no counterpart
+    in BLAS.  They come from ulmBLAS, and they are what a conjugated view
+    needs (Chapter~\ref{ch:blas1high}).
+  \item For real elements, $\bar x = x$.  So the module also has
+    \texttt{acxpy}, \texttt{dotu}, \texttt{dotc} and \texttt{copy} with
+    \texttt{conjX} for real vectors, and they call \texttt{axpy},
+    \texttt{dot} and \texttt{copy}.  The code above the low level can use
+    the same names for real and complex vectors.
+  \item \texttt{scal} exists twice for complex vectors: with a complex
+    $\alpha$, and with a real one (\texttt{zdscal} in BLAS), which uses the
+    multiplication by a real number.
+  \item There is no \texttt{+=} for complex numbers
+    (Chapter~\ref{ch:complex}), so the loops write
+    \texttt{s = s + \dots}.
+  \item \texttt{asum} and \texttt{iamax} use $|\mathrm{Re}\, z| +
+    |\mathrm{Im}\, z|$, as \texttt{dzasum} and \texttt{izamax} in BLAS.  For
+    $z = (5, 3 + 3i)$, $|3 + 3i| \approx 4.24$ is smaller than~5, but
+    $|3| + |3| = 6$ is larger, so \texttt{iamax} returns~1.
+    \texttt{nrm2} treats the real and imaginary parts as $2n$ real numbers,
+    with the same scaling as for real vectors (the helper
+    \texttt{\_add\_square}): $\sqrt{25 + 9 + 9} = \sqrt{43}$.
+  \item The complex functions are plain loops without SIMD.  A complex
+    vector in memory alternates real and imaginary parts, so a SIMD version
+    first has to split them (Section~\ref{sec:complexlayout}).
+\end{itemize}
+
+\section{A Fast \texttt{dot} for Unit Strides}
+\label{sec:fastdot}
+
+In Section~\ref{sec:bounds}, the dot product reached 2.7~GFLOPS, because
+every addition had to wait for the previous one.  The fix announced there
+needs two things: several accumulators, so that several additions are in
+flight at the same time, and SIMD vectors, so that one instruction
+processes several elements.  Three versions for unit strides:
+
+\begin{handson}
+Type \texttt{dot\_bench.mojo}, build it and run it.
+\end{handson}
+
+\mojofile{session08/dot_bench.mojo}
+
+\transcript{dot-simd-bench}
+
+\begin{itemize}
+  \item Without \texttt{black\_box} from \texttt{std.benchmark}, the
+    compiler moves the call of \texttt{dot1} out of the loop: the inputs
+    do not change between the runs, and \texttt{dot1} only reads through
+    its pointers.  The program then reports thousands of GFLOPS.
+    \texttt{black\_box(px)} returns \texttt{px}, but the compiler may
+    assume nothing about the result.
+  \item \texttt{dot1} reaches the 2.7~GFLOPS of Section~\ref{sec:bounds}:
+    the pointers instead of the list change nothing.
+  \item \texttt{dot4} has four accumulators, four independent chains of
+    additions, and is more than four times as fast.  The compiler may not
+    do this itself, because floating-point addition is not associative.
+    We may: the order of the additions changes, and with it, in general,
+    the last bits of the result.
+  \item \texttt{dot\_simd} has two accumulators of the type
+    \texttt{SIMD[DType.float64, V]}, with $V = 8$ elements each.
+    \texttt{unsafe\_load[width=V](i)} loads the elements $i, \dots,
+    i+7$ into such a vector, \texttt{*} and \texttt{+=} work element by
+    element, and \texttt{reduce\_add()} adds the elements of the sum at
+    the end.  The rest, fewer than $2V$ elements, goes through the scalar
+    loop.  This is almost nine times as fast as \texttt{dot1}.
+\end{itemize}
+
+The assembly shows why:
+
+\transcript{dot-simd-asm}
+
+\begin{itemize}
+  \item In \texttt{dot1}, \texttt{s += x[i] * y[i]} is a single
+    instruction, \texttt{fmadd}, a fused multiply-add: the flag
+    \texttt{contract} of Section~\ref{sec:genasm} at work.  Each
+    \texttt{fmadd} needs the result of the previous one in \texttt{d0}.
+  \item In \texttt{dot4}, the compiler has put the four accumulators into
+    two NEON registers \texttt{v0} and \texttt{v1} of two elements each,
+    and computes with \texttt{fmla.2d}: two independent chains of
+    instructions, each handling two elements.  We wrote the order of the
+    additions, and the compiler found the SIMD instructions for it.
+  \item In \texttt{dot\_simd}, a \texttt{SIMD[DType.float64, 8]} occupies
+    four NEON registers.  The two accumulators are \texttt{v0} to
+    \texttt{v7}: eight independent chains of \texttt{fmla.2d}, 16 elements
+    per iteration, loaded with \texttt{ldp}, two registers at once.
+  \item \texttt{dot} reads two numbers for every multiply-add, and the
+    numbers come from memory.  A GEMM uses every number many times, keeps
+    it in registers, and gets much closer to the peak of the core: that is
+    Part~III.
+\end{itemize}
+
+The unit-stride loop of \texttt{ulmblas.dot} is \texttt{dot\_simd}, as in
+the \texttt{dot} of mojo-gemm.  The other functions stay simple loops for
+now; for them, the exercises.
+
+\section{Exercises}
+
+\begin{enumerate}
+  \item Measure \texttt{ulmblas.dot} with the strides~1 and~2 on vectors
+    of the same length.  Why is the second one so much slower?
+  \item Add a SIMD loop for unit strides to \texttt{axpy}, and compare
+    its speed with the plain loop.  Why does \texttt{axpy} need no
+    accumulators?
+  \item Change \texttt{V} to 2, 4 and 16, and measure
+    \texttt{dot\_simd} again.  Look at the number of registers in the
+    loop.
+  \item Measure \texttt{nrm2} against $\sqrt{\mathtt{dot}(x, x)}$.  For
+    which vectors is the simple formula safe?
+  \item What does \texttt{iamax} return for a vector that contains a NaN?
+    Why?
+  \item Write a SIMD loop for \texttt{dotc} with unit strides: load
+    $2V$ real numbers, split them with \texttt{deinterleave()}, and
+    accumulate the real and the imaginary part of the result separately.
+\end{enumerate}
+
+% ===========================================================================
+\chapter{BLAS Level~1 on the High Level}
+\label{ch:blas1high}
+% ===========================================================================
+
+The high level gets the vectors of Chapter~\ref{ch:params}, real or
+complex (Section~\ref{sec:complexvec}), checks their dimensions, and calls
+the low level of Chapter~\ref{ch:blas1low}.  In
+hpc1-lib it lives under \texttt{hpc/matvec}.  The programs go into
+\texttt{code/session09}; the modules of Chapters~\ref{ch:params}
+and~\ref{ch:blas1low} stay where they are.
+
+\section{The Module \texttt{blas.mojo}}
 \label{sec:twolevels}
 
-The lecture, and hpc1-lib, implement the BLAS functions on two levels.  The
-low level works with pointers, lengths and strides, as in
-Chapter~\ref{ch:pointers} (in hpc1-lib under \texttt{hpc/ulmblas}).  The
-high level gets vectors and matrices, checks their dimensions, and calls
-the low level (\texttt{hpc/matvec}).  The functions \texttt{copy}, $y
-\leftarrow x$, and \texttt{dot}, $x^T y$, on both levels:
+\begin{handson}
+Type the module and the program of this section in
+\texttt{code/session09}.
+\end{handson}
 
-\mojofile{session06/ulmblas.mojo}
+\mojofile{session09/blas.mojo}
 
-\mojofile{session06/blas.mojo}
-
-\mojofile{session06/blas_demo.mojo}
+\mojofile{session09/blas_demo.mojo}
 
 \transcript{blas-demo}
 
@@ -2421,20 +3705,105 @@ the low level (\texttt{hpc/matvec}).  The functions \texttt{copy}, $y
     low level, as \texttt{x.length()}, \texttt{x.data()} and
     \texttt{x.inc()} do in C++.
   \item \texttt{x.data} of a \texttt{DenseVectorConstView} is a pointer to
-    immutable elements, so it fits the \texttt{ConstPtr} of the low level,
-    and \texttt{y.data} fits the \texttt{MutPtr}.  Const-correctness
+    immutable elements, so it fits the \texttt{ImmDataPtr} of the low level,
+    and \texttt{y.data} fits the \texttt{DataPtr}.  Const-correctness
     reaches down to the pointers.
   \item \raggedright \texttt{import ulmblas} imports the module, not its
     names.  The two functions are called \texttt{ulmblas.copy} and
     \texttt{blas.copy}.  In
     hpc1-lib it is the same: the high-level \texttt{copy} of
     Section~\ref{sec:traits} calls \texttt{ulmblas::copy}.  And the names
-    \texttt{ConstPtr} and \texttt{MutPtr} do not end up in the namespace of
+    \texttt{ImmDataPtr} and \texttt{DataPtr} do not end up in the namespace of
     the demo program.  Even \texttt{from blas import *} would leave out
     names that start with \texttt{\_}.\par
+  \item \texttt{alpha} has a \texttt{DType} of its own, \texttt{A}.  With
+    \texttt{alpha: Scalar[T]}, the call \texttt{blas.scal(2, x)} does not
+    compile: the compiler takes \texttt{T} from the first argument, the
+    literal~\texttt{2} makes it \texttt{DType.int}, and then the vector does
+    not fit (``\texttt{cannot be converted from 'DenseVectorBase[.float64,
+    True, True]' to 'DenseVectorBase[.int, False, True]'}'').  The same
+    happens with \texttt{2.0} for a \texttt{Float32} vector.  hpc1-lib
+    has a template parameter of its own for \texttt{alpha} as well.
+    \texttt{alpha.cast[T]()} converts it to the element type, and as in
+    C++, a \texttt{Float64} value for a \texttt{Float32} vector is rounded
+    without a warning.
+  \item \texttt{-I} tells the compiler where to look for modules, like
+    \texttt{-I} for header files in C: \texttt{traits.mojo} comes from
+    \texttt{code/session06}, \texttt{densevector.mojo} from its last step
+    (Section~\ref{sec:complexvec}), \texttt{ulmblas.mojo} from
+    Chapter~\ref{ch:blas1low}.
   \item The last call copies a vector of length~5 into one of length~4.
     The check stops the program.
 \end{itemize}
+
+\section{Complex Vectors}
+\label{sec:complexblas}
+
+The second half of \texttt{blas.mojo} has the same functions for complex
+vectors.  They work on the elements as the views show them, so a
+conjugated view of Section~\ref{sec:complexvec} behaves like a vector of
+conjugated elements.  The flags go down to the low level of
+Section~\ref{sec:complexlevel1}:
+
+\begin{center}
+\begin{tabular}{>{\raggedright\arraybackslash}p{2.6cm}>{\raggedright\arraybackslash}p{10.2cm}}
+  \toprule
+  function & with the flags $c_x$ of \texttt{x} and $c_y$ of \texttt{y} \\
+  \midrule
+  \texttt{copy} & \texttt{ulmblas.copy} with \texttt{conjX} $= c_x \neq
+    c_y$ \\
+  \texttt{axpy} & \texttt{acxpy} if $c_x \neq c_y$, else \texttt{axpy};
+    $\bar\alpha$ instead of $\alpha$ if $c_y$ \\
+  \texttt{scal} & $\bar\alpha$ instead of $\alpha$ if $c_x$ \\
+  \texttt{swap} & swap; if $c_x \neq c_y$, conjugate both \\
+  \texttt{dot} & \texttt{dotu(x, y)}, \texttt{dotc(x, y)},
+    \texttt{dotc(y, x)} or $\overline{\mathtt{dotu(x, y)}}$ \\
+  \texttt{asum}, \texttt{nrm2}, \texttt{iamax} & the flag does not
+    matter \\
+  \bottomrule
+\end{tabular}
+\end{center}
+
+\begin{handson}
+Type and run \texttt{complex\_blas\_demo.mojo}.
+\end{handson}
+
+\mojofile{session09/complex_blas_demo.mojo}
+
+\transcript{complex-blas-demo}
+
+\begin{itemize}
+  \item \texttt{dot(x, y)} is $x^T y$ for the elements as the views show
+    them, as in hpc1-lib.  The product $\bar x^T y$ is
+    \texttt{dot(x.conjugate(), y)}, and no function \texttt{dotc} is
+    needed on this level.
+  \item Writing into a conjugated view stores the conjugate.  So for
+    $\alpha x$ the low level gets $\bar\alpha$, and for $y \leftarrow y +
+    \alpha x$ with a conjugated \texttt{y} it gets $\bar\alpha$ and the
+    opposite conjugation of \texttt{x}.
+  \item The real and complex functions are overloads: the parameter
+    \texttt{complex} of the views decides.  \texttt{blas.scal(2, x)}
+    takes the version with a real $\alpha$, which the parameter~\texttt{A}
+    makes possible for literals.
+  \item For \texttt{swap} with different flags, the low level swaps first,
+    then conjugates both vectors in place with
+    \texttt{copy(n, True, x, incX, x, incX)}.  Reading and writing the same
+    element in one step is safe.
+\end{itemize}
+
+Such case distinctions are easy to get wrong.  A test that compares each
+function with its definition, element by element through \texttt{x[i]},
+for all four combinations of the flags:
+
+\begin{handson}
+Type and run \texttt{conj\_test.mojo}.
+\end{handson}
+
+\mojofile{session09/conj_test.mojo}
+
+\transcript{conj-test}
+
+\section{Why Not Traits?}
 
 Why not write the high-level functions for traits, as hpc1-lib does for
 concepts?  For reading, that works: \texttt{print\_vector} in
@@ -2443,7 +3812,7 @@ would have to require a \texttt{\_\_setitem\_\_}.  But the owning vector
 writes with \texttt{mut self} and a view with an immutable \texttt{self},
 and a method of a trait has exactly one convention:
 
-\mojofile{session06/writable_error.mojo}
+\mojofile{session09/writable_error.mojo}
 
 \transcript{writable-error}
 
@@ -2454,10 +3823,12 @@ reference \texttt{VectorY \&\&y}, which Mojo does not have.  So for the
 dense vectors, the view types and the implicit conversions are the
 interface.
 
+\section{Checking the Dimensions}
+
 Why \texttt{debug\_assert[assert\_mode="safe"]} and not simply
 \texttt{assert}?
 
-\mojofile{session06/assert_modes.mojo}
+\mojofile{session09/assert_modes.mojo}
 
 \transcript{assert-default}
 
@@ -2476,37 +3847,49 @@ the check costs one comparison per call, not one per element.
 \section{Overloading}
 \label{sec:overloading}
 
-In \texttt{blas.mojo}, the vector versions of \texttt{copy} and
-\texttt{dot} will be joined by matrix versions with the same names.  Like
+In Part~II, the vector versions of \texttt{copy} and \texttt{dot} in
+\texttt{blas.mojo} will be joined by matrix versions with the same names.  Like
 C++, Mojo chooses among functions with the same name by their arguments:
 
-\mojofile{session06/overload/one_module.mojo}
+\mojofile{session09/overload/one_module.mojo}
 
 \transcript{overload-one}
 
 But only within one module.  If two modules define \texttt{show}, one for
 vectors and one for matrices, the two do not join:
 
-\mojofile{session06/overload/vec.mojo}
+\mojofile{session09/overload/vec.mojo}
 
-\mojofile{session06/overload/mat.mojo}
+\mojofile{session09/overload/mat.mojo}
 
-\mojofile{session06/overload/two_modules.mojo}
+\mojofile{session09/overload/two_modules.mojo}
 
 \transcript{overload-two}
 
 With the module names, both can be used:
 
-\mojofile{session06/overload/qualified.mojo}
+\mojofile{session09/overload/qualified.mojo}
 
 \transcript{overload-qual}
 
 A function defined in a module also hides a builtin function with the same
 name.  Even the \texttt{print} inside this function is the new one:
 
-\mojofile{session06/overload/print_error.mojo}
+\mojofile{session09/overload/print_error.mojo}
 
 \transcript{print-error}
+
+The builtin \texttt{print} is still there, under its full name
+\texttt{std.io.print}:
+
+\mojofile{session09/overload/print_std.mojo}
+
+\transcript{print-std}
+
+But it no longer takes part in the overloading: in this module,
+\texttt{print("hello")} is an error, because the only \texttt{print} is
+the one for \texttt{Int}.  The new function does not add an overload to the
+builtin \texttt{print}; it hides it.
 
 In C++, the overloads of \texttt{copy} in hpc1-lib sit in one namespace,
 \texttt{hpc::matvec}, and every header can add to it.  In Mojo, a module is
@@ -2518,7 +3901,7 @@ a closed set of overloads.  This decides how we organize the code:
     \texttt{print\_vector} and no \texttt{print\_matrix} that could get in
     each other's way.
   \item The functions of the high level live in one module,
-    \texttt{blas.mojo}, for vectors and, in the next chapter, for matrices.
+    \texttt{blas.mojo}, for vectors and, in Part~II, for matrices.
     The modules of the types, \texttt{densevector.mojo} and the coming
     \texttt{gematrix.mojo}, contain only the types and small helpers.
 \end{itemize}
@@ -2526,53 +3909,208 @@ a closed set of overloads.  This decides how we organize the code:
 \section{Exercises}
 
 \begin{enumerate}
-  \item Change \texttt{zeta2} so that it sums backwards, from $n$ down
-    to~$1$, and compare the \texttt{Float32} result with the one above.
-  \item Add \texttt{scal} and \texttt{axpy} to \texttt{ulmblas.mojo} and
-    \texttt{blas.mojo}, with \texttt{alpha} of type \texttt{Scalar[T]}.
-    Call \texttt{blas.axpy} with \texttt{Float32} vectors and the argument
-    \texttt{alpha = 2}.  Why does that compile?
-  \item Write \texttt{asum}, the sum of the absolute values, once for every
-    \texttt{Vector}, and call it with a \texttt{DenseVector}, a view and a
-    \texttt{UnitVector}.
-  \item Add a method \texttt{stride(k)} for views that returns the view of
-    every $k$-th element, as hpc1-lib does.  Which parameter values does it
-    need in its \texttt{where} condition?
-  \item Remove \texttt{and Self.mut} from the condition of the first
-    constructor.  Create a vector of the type
-    \texttt{DenseVectorBase[DType.float64, True, False]}, and change its
-    elements.  What went wrong, and why did the
-    condition prevent it?
-  \item Change \texttt{write\_to} so that \texttt{print(x)} writes the
-    vector in brackets, as \texttt{print} does for a \texttt{List}:
-    \texttt{[1.0, 2.0, 3.0]}.
+  \item Remove the parameter \texttt{A} from \texttt{scal}, so that
+    \texttt{alpha} is a \texttt{Scalar[T]}, and call
+    \texttt{blas.scal(2, x)} for a \texttt{Float64} vector.  Read the error
+    message.  Why does \texttt{blas.scal(Float64(2), x)} work?
+  \item Call \texttt{blas.axpy(0.1, x, y)} with \texttt{Float32} vectors.
+    Which value of $\alpha$ is used?
+  \item Write \texttt{normalize(x)}, which scales \texttt{x} to the norm~1
+    with \texttt{nrm2} and \texttt{scal}.  What should happen for the zero
+    vector?
+  \item Call \texttt{blas.swap(x.dim(3), x.block(1).dim(3))}, two
+    overlapping parts of the same vector.  Predict the result, then run
+    it.  Who is responsible for such calls?
 \end{enumerate}
 
 % ===========================================================================
-\chapter*{Still to Come in Part~I}
-\addcontentsline{toc}{chapter}{Still to Come in Part~I}
+\chapter{A C and a Fortran Interface}
+\label{ch:cfortran}
 % ===========================================================================
 
-Part~I is not finished.  Before it is, these chapters are planned:
+\emph{Planned.}  The low level of Chapter~\ref{ch:blas1low} exported with
+the names and the calling conventions of CBLAS and of the Fortran BLAS:
+\texttt{@export} with C names such as \texttt{cblas\_daxpy}, and Fortran
+names such as \texttt{daxpy\_}, which get every argument by reference.
+Negative strides, which BLAS interprets differently, the index of
+\texttt{iamax}, which counts from~1 in Fortran, and complex results of
+\texttt{zdotc} and \texttt{zdotu}.  Tested with a C program and with a
+Fortran program compiled by \texttt{gfortran}, both linked against the
+Mojo library.
 
-\begin{itemize}
-  \item Matrices written the same way as the vectors of
-    Chapter~\ref{ch:params}: one struct for a general matrix, its views and
-    its const views, with blocks, rows, columns and the transposed matrix
-    as views, and the matrix versions of the BLAS functions.
-  \item Classes for LAPACK-style algorithms: convenient to use, and still
-    with direct access to pointers and strides, as in FLENS (Flexible
-    Library for Efficient Numerical Solutions) and hpc1-lib.
-  \item The \texttt{SIMD} type, FMA and several accumulators: the step
-    from a loop over numbers to a loop over registers.
-\end{itemize}
+% ===========================================================================
+\part{Matrices, BLAS Level~2 and~3, LU and Cholesky}
+\label{part:matrices}
+% ===========================================================================
+
+This part brings the matrices.  It starts, as Part~I did for
+vectors, with the low level: reference implementations of BLAS Level~2
+and~3 with pointers and strides, for real and complex elements.  With them
+we write the LU and the Cholesky factorization, first unblocked and on the
+low level.  These algorithms show what matrix classes must offer: general,
+triangular, symmetric and Hermitian matrices in full storage, where a
+triangular matrix uses only one triangle and LAPACK may use the other one
+as workspace.  Then come the matrix classes, and with them the blocked
+factorizations.  Everything in this part runs on one core, and the GEMM
+is a reference implementation; Parts~III and~IV make it fast.
+
+% ===========================================================================
+\chapter{BLAS Level~2 on the Low Level}
+\label{ch:blas2low}
+% ===========================================================================
+
+\emph{Planned.}  Reference implementations of \texttt{ger}, \texttt{gemv},
+\texttt{symv}, \texttt{hemv}, \texttt{trmv} and \texttt{trsv} with
+pointers, dimensions and the strides \texttt{incRow} and \texttt{incCol}
+of Chapter~\ref{ch:pointers}, so that row and column major matrices and
+transposed matrices need no extra code.  The flags for transposition,
+conjugation, upper or lower triangle and unit diagonal, as ulmBLAS passes
+them.  Tests against a straightforward implementation.
+
+% ===========================================================================
+\chapter{BLAS Level~3 on the Low Level}
+\label{ch:blas3low}
+% ===========================================================================
+
+\emph{Planned.}  Reference implementations of \texttt{gemm}, \texttt{symm},
+\texttt{hemm}, \texttt{trmm} and \texttt{trsm}, written with the
+Level~2 functions of the previous chapter.  They are slow, but simple,
+and they are the reference for the tests of the fast GEMM in Parts~III
+and~IV.
+
+% ===========================================================================
+\chapter{Unblocked LU and Cholesky}
+\label{ch:unblocked}
+% ===========================================================================
+
+\emph{Planned.}  The LU factorization with partial pivoting (with
+\texttt{iamax}, \texttt{swap}, \texttt{scal} and \texttt{ger}) and the
+Cholesky factorization, both unblocked and on the low level.  Written with
+pointers and strides only, they show which index computations and which
+conventions a matrix class should take over: the triangular parts of a
+matrix in full storage, the unit diagonal of $L$ that is not stored, and
+the triangle that LAPACK leaves alone or uses as workspace.
+
+% ===========================================================================
+\chapter{Matrix Classes}
+\label{ch:matrices}
+% ===========================================================================
+
+\emph{Planned.}  Matrix classes in the style of the vector classes of
+Chapters~\ref{ch:structs} and~\ref{ch:params}: a general matrix, its
+views and const views, blocks, rows, columns, the transposed and the
+conjugated matrix as views.  Triangular, symmetric and Hermitian matrices
+as views of a matrix in full storage, which use only one of its
+triangles.  The high level of BLAS Level~2 and~3 for these classes.
+Packed and banded storage as an outlook.
+
+% ===========================================================================
+\chapter{Blocked LU and Cholesky}
+\label{ch:blocked}
+% ===========================================================================
+
+\emph{Planned.}  The blocked LU factorization as in the lecture, and the
+blocked Cholesky factorization, written with the matrix classes: the
+unblocked factorization of a panel, \texttt{trsm} and \texttt{gemm} for
+the rest.  How much the speed depends on the GEMM, which is still the
+reference implementation here.
+
+% ===========================================================================
+\part{GEMM with NEON}
+\label{part:neon}
+% ===========================================================================
+
+The GEMM of ulmBLAS for the NEON units of Apple Silicon, on one
+core: the blocked algorithm with packing, the macro kernel and the micro
+kernel, as in the lecture, and the comparison with Apple Accelerate.
+
+% ===========================================================================
+\chapter{A Reference GEMM, a Test and a Benchmark}
+\label{ch:gemmref}
+% ===========================================================================
+
+\emph{Planned.}  A GEMM for general strides as the reference, a test that
+compares with it, and a benchmark that reports GFLOPS for growing matrix
+sizes.  Apple Accelerate, called through the FFI, for comparison.
+
+% ===========================================================================
+\chapter{The Blocked Algorithm}
+\label{ch:gemmblocked}
+% ===========================================================================
+
+\emph{Planned.}  Blocks of $A$ and $B$ that fit into the caches, packed into
+buffers in the order in which the micro kernel reads them; the macro
+kernel that runs over the blocks; the micro kernel that computes a small
+tile of~$C$.  First everything in plain Mojo.
+
+% ===========================================================================
+\chapter{The NEON Micro Kernel}
+\label{ch:neonkernel}
+% ===========================================================================
+
+\emph{Planned.}  The micro kernel with an $8 \times 6$ tile of~$C$ in NEON
+registers, written with \texttt{SIMD} and FMA, and checked in the
+assembly.
+
+% ===========================================================================
+\chapter{The Driver}
+\label{ch:neondriver}
+% ===========================================================================
+
+\emph{Planned.}  $C^T = B^T A^T$ for a row major~$C$, packing with SIMD, the
+block sizes for the caches of the M5; tests and benchmarks against
+Accelerate.
+
+% ===========================================================================
+\part{GEMM with SME2}
+\label{part:sme2}
+% ===========================================================================
+
+The M4 and the M5 have a second unit for matrix operations: SME2,
+with the ZA array, the matrix register of the SME2 unit.  This part
+writes the micro kernels for it, again on one core.
+
+% ===========================================================================
+\chapter{Streaming Mode and the ZA Array}
+\label{ch:sme}
+% ===========================================================================
+
+\emph{Planned.}  Streaming mode, the ZA array, outer products and
+predicates: what SME2 offers and how it differs from NEON.
+
+% ===========================================================================
+\chapter{Inline Assembly in Mojo}
+\label{ch:inlineasm}
+% ===========================================================================
+
+\emph{Planned.}  Mojo has no types for SME2, so the kernel needs inline
+assembly: how it is written, how values get into and out of registers,
+and how to check the result.
+
+% ===========================================================================
+\chapter{A Micro Kernel for Double Precision}
+\label{ch:smedouble}
+% ===========================================================================
+
+\emph{Planned.}  The $32 \times 16$ micro kernel for \texttt{Float64},
+partial tiles at the border of the matrix, and the macro kernel in
+streaming mode.
+
+% ===========================================================================
+\chapter{Single Precision and bfloat16}
+\label{ch:smesingle}
+% ===========================================================================
+
+\emph{Planned.}  Single precision with a $32 \times 32$ kernel, the
+transposition through ZA while packing, and a GEMM for the type
+bfloat16.
 
 % ===========================================================================
 \part{Threads and Memory Order}
 \label{part:threads}
 % ===========================================================================
 
-This part is conceptual.  Later parts apply threads to BLAS (fork and join)
+This part is conceptual.  The parts after it apply threads to BLAS (fork and join)
 and to LAPACK (tasks with dependencies, in the style of PLASMA).  Here we
 first look at what Mojo offers and at a few patterns in isolation: a FIFO
 as in the lecture HPC0, which works close to the hardware, master and
@@ -2650,11 +4188,11 @@ That is not a step back: ulmBLAS has its own thread abstraction too, because
 % ===========================================================================
 
 \begin{handson}
-Create \texttt{code/II-02} and type the module and the two programs of
+Create \texttt{code/V-02} and type the module and the two programs of
 this chapter.
 \end{handson}
 
-\mojofile{II-02/threads.mojo}
+\mojofile{V-02/threads.mojo}
 
 \begin{itemize}
   \item The work of a thread is an object with a method \texttt{run}, a
@@ -2696,7 +4234,7 @@ this chapter.
     \texttt{join}.
 \end{itemize}
 
-\mojofile{II-02/hello.mojo}
+\mojofile{V-02/hello.mojo}
 
 \transcript{thread-hello}
 
@@ -2706,7 +4244,7 @@ The two greetings may come in the other order.
 
 Two threads increment one counter, 10~million times each:
 
-\mojofile{II-02/race.mojo}
+\mojofile{V-02/race.mojo}
 
 \transcript{thread-race}
 
@@ -2896,7 +4434,7 @@ its parallel Cholesky factorization, however, create their buffers anew in
 every factorization: exactly what the first measurement above warns
 against.
 
-Part~II builds these pieces one by one; each gap that Mojo leaves goes on
+This part builds these pieces one by one; each gap that Mojo leaves goes on
 the wish list at the end of the part.
 
 % ===========================================================================
@@ -2977,11 +4515,11 @@ The slots themselves are plain memory: the two pairs of release and
 acquire order every access to them.
 
 \begin{handson}
-Create \texttt{code/II-03} and type the ring and the programs of this
+Create \texttt{code/V-03} and type the ring and the programs of this
 chapter.
 \end{handson}
 
-\mojofile{II-03/ring.mojo}
+\mojofile{V-03/ring.mojo}
 
 The C++ version and the Mojo version correspond line by line:
 
@@ -3020,7 +4558,7 @@ The C++ version and the Mojo version correspond line by line:
 
 On one thread, exactly four values fit into a ring of capacity~4:
 
-\mojofile{II-03/ring_demo.mojo}
+\mojofile{V-03/ring_demo.mojo}
 
 \transcript{ring-demo}
 
@@ -3031,7 +4569,7 @@ counts the values that do not arrive in order.  Ten million values go
 through a ring of capacity~1024, one million each through rings of
 capacity~1 and~2, which are full or empty most of the time:
 
-\mojofile{II-03/ring_test.mojo}
+\mojofile{V-03/ring_test.mojo}
 
 \transcript{ring-test}
 
@@ -3045,7 +4583,7 @@ make stores visible in program order, the wrong version usually passes.
 Only a tool finds the error reliably: ThreadSanitizer, which Mojo supports
 with \texttt{--sanitize thread}.
 
-\mojofile{II-03/ring_tsan.mojo}
+\mojofile{V-03/ring_tsan.mojo}
 
 \transcript{ring-tsan}
 
@@ -3114,11 +4652,11 @@ The exercises at the end of the chapter are the mistakes one makes on the
 way.
 
 \begin{handson}
-Create \texttt{code/II-04} and type the ring and the programs of this
+Create \texttt{code/V-04} and type the ring and the programs of this
 chapter.
 \end{handson}
 
-\mojofile{II-04/drop_ring.mojo}
+\mojofile{V-04/drop_ring.mojo}
 
 \begin{itemize}
   \item The slots are a plain list, accessed with the static functions
@@ -3140,7 +4678,7 @@ chapter.
 With 1, 2, 3 pushed, 1 popped and 4 to 8 pushed, the pushes of 6, 7 and 8
 drop 2, 3 and~4:
 
-\mojofile{II-04/drop_demo.mojo}
+\mojofile{V-04/drop_demo.mojo}
 
 \transcript{drop-demo}
 
@@ -3154,7 +4692,7 @@ competes with the drops for the oldest value most of the time.  The values
 must increase strictly, the received and the dropped ones must add up
 to~$n$, and the last one must be~$n$:
 
-\mojofile{II-04/drop_test.mojo}
+\mojofile{V-04/drop_test.mojo}
 
 \transcript{drop-test}
 
@@ -3197,7 +4735,7 @@ comes for one thread first, where the arithmetic is the only problem;
 going to many threads then adds atomics and nothing else.
 
 \begin{handson}
-Create \texttt{code/II-05} and type the two pools and the programs of this
+Create \texttt{code/V-05} and type the two pools and the programs of this
 chapter.
 \end{handson}
 
@@ -3209,7 +4747,7 @@ moving an offset forward, and releases everything at once with
 high-water mark records the largest offset so far: after a few cycles it
 tells how large the buffer must be.
 
-\mojofile{II-05/arena.mojo}
+\mojofile{V-05/arena.mojo}
 
 The idea fits into a paragraph; the hard part is the arithmetic at the
 edges:
@@ -3229,12 +4767,12 @@ The pointer type \texttt{BytePtr} belongs to the class, so it is declared
 inside the struct, like a member type in C++.  Inside the struct, Mojo wants
 it written as \texttt{Self.BytePtr}; a bare \texttt{BytePtr} does not
 compile.  Outside it is \texttt{Arena.BytePtr}, where C++ writes
-\texttt{Arena::BytePtr}.  A module-level alias, as \texttt{Ptr} in
+\texttt{Arena::BytePtr}.  A module-level alias, as \texttt{PtrFloat64} in
 Chapter~\ref{ch:pointers}, fits a module of free functions.
 
 The demo starts the arena at an odd address on purpose:
 
-\mojofile{II-05/arena_demo.mojo}
+\mojofile{V-05/arena_demo.mojo}
 
 \transcript{arena-demo}
 
@@ -3250,7 +4788,7 @@ offset get the same block.  For many threads, the offset becomes atomic,
 and the step ``read the offset, compute the padding, move the offset
 forward'' becomes a compare-exchange.  The arithmetic stays as it is.
 
-\mojofile{II-05/shared_arena.mojo}
+\mojofile{V-05/shared_arena.mojo}
 
 \begin{itemize}
   \item \textbf{The loop}: the thread computes its block from the offset it
@@ -3281,7 +4819,7 @@ mark.  After \texttt{join()}, a block with a wrong mark overlaps a block of
 another thread.  Once with \texttt{SharedArena}, once with the arena for
 one thread:
 
-\mojofile{II-05/arena_test.mojo}
+\mojofile{V-05/arena_test.mojo}
 
 \transcript{arena-test}
 
@@ -3309,7 +4847,7 @@ The arena of a thread lies on a cache line of its own; otherwise the
 offsets of two threads would share a line, and the line would move from
 core to core just the same (false sharing).
 
-\mojofile{II-05/arena_bench.mojo}
+\mojofile{V-05/arena_bench.mojo}
 
 \transcript{arena-bench}
 
@@ -3342,7 +4880,7 @@ head by $(j, t + 1)$ with a compare-exchange.  \texttt{deallocate} sets the
 link of its block to the first free block and makes its block the first,
 with the same kind of exchange.
 
-\mojofile{II-05/block_pool.mojo}
+\mojofile{V-05/block_pool.mojo}
 
 \begin{itemize}
   \item \textbf{The tag} is the answer to the ABA problem: a value changes
@@ -3375,7 +4913,7 @@ with the same kind of exchange.
     \texttt{\_\_deinit\_\_} does.
 \end{itemize}
 
-\mojofile{II-05/pool_demo.mojo}
+\mojofile{V-05/pool_demo.mojo}
 
 \transcript{pool-demo}
 
@@ -3388,7 +4926,7 @@ wrong mark.  At the end exactly four blocks must be left; the count stops
 after five, because a broken free list may contain a cycle.  The test runs
 the pool with the tag and without it:
 
-\mojofile{II-05/pool_test.mojo}
+\mojofile{V-05/pool_test.mojo}
 
 \transcript{pool-test}
 
@@ -3427,27 +4965,101 @@ copied, and a \texttt{Thread} cannot.  So the loop runs over the indices.
 \end{enumerate}
 
 % ===========================================================================
-\chapter*{Still to Come in Part~II}
-\addcontentsline{toc}{chapter}{Still to Come in Part~II}
+\chapter{Master and Workers}
+\label{ch:workers}
 % ===========================================================================
 
-\begin{itemize}
-  \item Master and workers, as in the lecture: a mutex and a condition
-    variable of our own over POSIX threads, a thread pool that returns
-    futures, and a pool with join and terminate.
-  \item Fork and join, as in the lecture and in ulmBLAS, compared with
-    \texttt{sync\_parallelize}: a thread pool for BLAS that neither throws
-    nor aborts, in which a thread that cannot be started leaves the pool
-    smaller.
-  \item A memory pool with a cache per thread for the packing buffers and
-    the work space, as in ulmBLAS (Section~\ref{sec:need}).
-  \item Tasks with dependencies, in a simple form: the preparation for a
-    Cholesky factorization in the style of PLASMA.
-  \item A wish list for the standard library, collected from this part:
-    so far a type for threads, a mutex and a condition variable,
-    thread-specific storage, closures
-    that can be passed to a thread, alignment of fields, and atomics that
-    cannot be moved by accident.
-\end{itemize}
+\emph{Planned.}  Master and workers as in the lecture: a mutex and a
+condition variable of our own over POSIX threads, a thread pool that
+returns futures, and a pool with join and terminate.
+
+% ===========================================================================
+\chapter{Fork and Join}
+\label{ch:forkjoin}
+% ===========================================================================
+
+\emph{Planned.}  Fork and join as in the lecture and in ulmBLAS, compared with
+\texttt{sync\_parallelize}: a thread pool for BLAS that neither throws nor
+aborts, in which a thread that cannot be started leaves the pool
+smaller.
+
+% ===========================================================================
+\chapter{A Memory Pool with a Cache per Thread}
+\label{ch:poolcache}
+% ===========================================================================
+
+\emph{Planned.}  A memory pool for the packing buffers and the workspace,
+with a cache per thread, as in ulmBLAS (Section~\ref{sec:need}).
+
+% ===========================================================================
+\chapter{Tasks with Dependencies}
+\label{ch:tasks}
+% ===========================================================================
+
+\emph{Planned.}  Tasks that start when the tasks they depend on have
+finished, in a simple form: the preparation for a Cholesky factorization
+in the style of PLASMA (Part~VII).
+
+% ===========================================================================
+\chapter{A Wish List for the Standard Library}
+\label{ch:wishlist}
+% ===========================================================================
+
+\emph{Planned.}  What this part had to build itself, collected as a wish
+list: a type for threads, a mutex and a condition variable,
+thread-specific storage, closures that can be passed to a thread,
+alignment of fields, and atomics that cannot be moved by accident.
+
+% ===========================================================================
+\part{Multi-Threaded BLAS}
+\label{part:mtblas}
+% ===========================================================================
+
+The GEMM of Parts~III and~IV on all cores, with the threads of
+Part~V, and the Level~3 functions on top of it.
+
+% ===========================================================================
+\chapter{A Parallel GEMM}
+\label{ch:pargemm}
+% ===========================================================================
+
+\emph{Planned.}  Fork and join over the blocks of~$C$: which loop of the
+blocked algorithm is split among the threads, the packing buffers per
+thread, and the speed-up on the performance and efficiency cores of the
+M5.
+
+% ===========================================================================
+\chapter{Level~3 on Top of the Parallel GEMM}
+\label{ch:parlevel3}
+% ===========================================================================
+
+\emph{Planned.}  \texttt{symm}, \texttt{hemm}, \texttt{trmm} and
+\texttt{trsm} with most of their work done by the parallel GEMM, and
+benchmarks against Accelerate.
+
+% ===========================================================================
+\part{Multi-Threaded LAPACK}
+\label{part:mtlapack}
+% ===========================================================================
+
+The factorizations of Part~II on all cores: not by a parallel
+GEMM alone, but with tasks and their dependencies, as PLASMA does.
+
+% ===========================================================================
+\chapter{A Tiled Cholesky Factorization}
+\label{ch:tiledchol}
+% ===========================================================================
+
+\emph{Planned.}  The matrix in tiles, the factorization as a graph of tasks
+(\texttt{potrf}, \texttt{trsm}, \texttt{syrk}, \texttt{gemm} on tiles),
+and the task scheduler of Part~V that runs them.
+
+% ===========================================================================
+\chapter{Benchmarks}
+\label{ch:mtbench}
+% ===========================================================================
+
+\emph{Planned.}  The tiled factorization against the blocked one with a
+parallel GEMM, and against Accelerate, for growing matrix sizes.
 
 \end{document}

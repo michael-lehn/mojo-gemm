@@ -1,0 +1,5 @@
+$ mojo run scalar.mojo
+float64 1.5
+float32 2.5
+int8 3
+True

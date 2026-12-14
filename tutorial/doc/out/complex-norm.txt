@@ -1,0 +1,3 @@
+$ mojo run complex_norm.mojo
+norm(): inf
+hypot:  4.9999999999999995e+200

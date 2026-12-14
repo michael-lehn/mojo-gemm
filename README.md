@@ -7,7 +7,8 @@ program and develops, step by step, the GEMM implementation of this
 repository.  So step by step you learn Mojo *and* how to implement an
 efficient GEMM.  The tutorial is work in progress.  The chapters written so
 far cover the toolchain, first programs, functions and lists, pointers and
-strides, and structs.
+strides, structs and compile-time parameters (Part I), and threads, memory
+order and memory pools (Part V).
 
 ## The background story
 

@@ -1,0 +1,9 @@
+$ mojo build free_error.mojo -o free_error
+free_error.mojo:14:18: error: 'x' abandoned without being explicitly destroyed: call free() to release the vector
+    print_vector(x)
+                 ^
+free_error.mojo:19:10: error: 'x' abandoned without being explicitly destroyed: call free() to release the vector
+    check(x)  # if check raises, x is not released
+         ^
+free_error.mojo:19:10: note: value was not consumed when an error is thrown
+mojo: error: failed to run the pass manager

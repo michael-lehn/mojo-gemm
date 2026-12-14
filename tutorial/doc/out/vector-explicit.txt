@@ -1,4 +1,0 @@
-$ mojo run vector_explicit.mojo
-vector_explicit.mojo:20:10: error: 'x' abandoned without being explicitly destroyed: call free() to release the vector
-    print("length:", x.length)
-         ^

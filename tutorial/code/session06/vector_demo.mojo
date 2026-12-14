@@ -14,3 +14,6 @@ def main():
     print_vector(x)
     print_vector[DType.float32](y)
     print_vector(z)
+    x^.free()
+    y^.free()
+    z^.free()

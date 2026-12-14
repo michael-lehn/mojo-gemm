@@ -1,11 +1,18 @@
 $ mojo run const_error.mojo
-const_error.mojo:7:13: error: invalid call to 'view': invalid use of mutating method on rvalue of type 'DenseVector'
-    var v = x.view()
-            ^~~~~~
+const_error.mojo:7:17: error: invalid call to 'block': invalid use of mutating method on rvalue of type 'DenseVector'
+    init_vector(x.block(1))
+                ^~~~~~~
 Imported from const_error.mojo:3:
-densevector.mojo:71:9: note: function declared here
-    def view(mut self) -> DenseVectorView:
+vector.mojo:119:9: note: function declared here
+    def block(mut self, i: Int) -> DenseVectorView:
         ^
+const_error.mojo:8:17: error: invalid call to 'init_vector': value passed to 'x' cannot be converted from 'DenseVector' to 'DenseVectorView'
+    init_vector(x)
+    ~~~~~~~~~~~ ^
+Imported from const_error.mojo:3:
+vector.mojo:127:5: note: function declared here
+def init_vector(x: DenseVectorView):
+    ^
 const_error.mojo:12:6: error: expression must be mutable in assignment
     x[0] = 0.0
     ~^~~

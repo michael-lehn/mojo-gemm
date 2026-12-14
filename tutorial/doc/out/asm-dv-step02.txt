@@ -1,0 +1,1 @@
+$ sh ../../session05/asm.sh asm_test 'block|fill|sum|get' | sed -E 's/[(].*/(...)":/' > asm.txt; diff ../step01/asm.txt asm.txt

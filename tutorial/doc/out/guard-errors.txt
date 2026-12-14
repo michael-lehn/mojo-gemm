@@ -1,16 +1,14 @@
-$ mojo run guard_errors.mojo 2>&1 | grep -E "error:|expected '"
+$ mojo run -I .. guard_errors.mojo 2>&1 | grep -E "error:|expected '"
 guard_errors.mojo:5:6: error: no matching method in call to '__setitem__'
-densevector.mojo:82:13: note: constraint declared here evaluated to False, expected 'mut and not owning'
+densevector.mojo:86:13: note: constraint declared here evaluated to False, expected 'mut and not owning'
 guard_errors.mojo:6:9: error: invalid call to 'view': invalid use of mutating method on rvalue of type 'DenseVectorBase[.float64, True, True]'
 guard_errors.mojo:7:17: error: invalid call to 'init_vector': value passed to 'x' cannot be converted from 'DenseVectorBase[.float64, True, True]' to 'DenseVectorBase[.float64, False, True]'
 guard_errors.mojo:12:13: error: value of type 'DenseVectorBase[.float64, True, True]' cannot be implicitly copied, it does not conform to 'ImplicitlyCopyable'
 guard_errors.mojo:14:6: error: no matching method in call to '__setitem__'
-densevector.mojo:82:13: note: constraint declared here evaluated to False, expected 'mut and not owning'
-densevector.mojo:87:68: note: constraint declared here evaluated to False, expected 'owning'
+densevector.mojo:86:13: note: constraint declared here evaluated to False, expected 'mut and not owning'
+densevector.mojo:91:68: note: constraint declared here evaluated to False, expected 'owning'
 guard_errors.mojo:15:10: error: invalid call to 'view': violated constraint
-densevector.mojo:91:70: note: constraint declared here evaluated to False, expected 'mut'
-guard_errors.mojo:16:10: error: invalid call to 'block': violated constraint
-densevector.mojo:99:43: note: constraint declared here evaluated to False, expected 'not owning'
-guard_errors.mojo:17:17: error: invalid call to 'init_vector': value passed to 'x' cannot be converted from 'DenseVectorBase[.float64, False, False]' to 'DenseVectorBase[.float64, False, True]'
-guard_errors.mojo:18:50: error: cannot implicitly convert 'DenseVectorBase[.float64, True, True]' value to 'DenseVectorBase[.float32, False, False]'
+densevector.mojo:107:53: note: constraint declared here evaluated to False, expected 'owning'
+guard_errors.mojo:16:17: error: invalid call to 'init_vector': value passed to 'x' cannot be converted from 'DenseVectorBase[.float64, False, False]' to 'DenseVectorBase[.float64, False, True]'
+guard_errors.mojo:17:50: error: cannot implicitly convert 'DenseVectorBase[.float64, True, True]' value to 'DenseVectorBase[.float32, False, False]'
 mojo: error: failed to parse the provided Mojo source module

@@ -1,0 +1,2 @@
+$ mojo run tracked_const_demo.mojo
+4.0

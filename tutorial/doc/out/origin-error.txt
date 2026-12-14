@@ -1,0 +1,7 @@
+$ mojo run origin_error.mojo
+origin_error.mojo:8:24: error: invalid call to 'foo': value passed to 'p' cannot be converted from 'Pointer[Float64, origin_of(x)]' to 'Pointer[Float64, x]'
+    foo(x, x.unsafe_ptr())
+    ~~~    ~~~~~~~~~~~~^~
+origin_error.mojo:2:5: note: function declared here
+def foo(x: List[Float64], p: Pointer[Float64, origin_of(x)]):
+    ^

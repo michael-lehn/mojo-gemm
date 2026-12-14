@@ -1,0 +1,7 @@
+$ mojo run nrm2_demo.mojo
+x = [3e+200, 4e+200]
+  sqrt(dot): inf
+  nrm2:      4.9999999999999995e+200
+x = [3e-200, 4e-200]
+  sqrt(dot): 0.0
+  nrm2:      5e-200

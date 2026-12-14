@@ -1,6 +1,9 @@
-$ mojo run blas_demo.mojo
+$ mojo run -I ../session06 -I ../session06/step02 -I ../session08 blas_demo.mojo
 x^T y = 55.0
+nrm2(x) = 7.416198487095663  iamax(x) = 4
 y =  3.0 4.0 5.0 4.0 5.0
-x^T y = 14.0
-At: blas.mojo:12:37: Assert Error: copy: lengths differ
+y =  1.5 2.0 2.5 3.0 4.5
+x =  1.5 2.0 3.0 4.0 5.0
+x^T y = 13.5
+At: blas.mojo:27:37: Assert Error: copy: lengths differ
 mojo: error: execution crashed

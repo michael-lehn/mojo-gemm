@@ -1,9 +1,9 @@
-# Writing through a ConstPtr.
+# Writing through a ImmPtrFloat64.
 
-from blas import ConstPtr
+from blas import ImmPtrFloat64
 
 
-def zero(n: Int, x: ConstPtr, incX: Int):
+def zero(n: Int, x: ImmPtrFloat64, incX: Int):
     for i in range(n):
         x[unsafe_offset=i * incX] = 0.0
 

@@ -1,9 +1,9 @@
 # Returning a pointer to a local list.
 
-from blas import Ptr, ptr
+from blas import PtrFloat64, ptr
 
 
-def make_vector(n: Int) -> Ptr:
+def make_vector(n: Int) -> PtrFloat64:
     var x = List[Float64](length=n, fill=1.0)
     return ptr(x)
 

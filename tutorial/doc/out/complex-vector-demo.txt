@@ -1,0 +1,9 @@
+$ mojo run -I .. complex_vector_demo.mojo
+x =  1.0 + 1.0i 2.0 + 1.0i 3.0 + 1.0i
+conj(x) =  1.0 + -1.0i 2.0 + -1.0i 3.0 + -1.0i  conj: True
+block(1) of conj(x) =  2.0 + -1.0i 3.0 + -1.0i
+as a const view:  1.0 + -1.0i 2.0 + -1.0i 3.0 + -1.0i
+conj(conj(x)) =  1.0 + 1.0i 2.0 + 1.0i 3.0 + 1.0i
+after c[0] = 7 + 7i:  c[0] = 7.0 + 7.0i  x[0] = 7.0 + -7.0i
+size of a complex view: 32 bytes
+size of a real view:    24 bytes

@@ -1,0 +1,7 @@
+$ mojo run tracked_const_error.mojo
+tracked_const_error.mojo:10:9: error: aliasing values passed immutably to 'x' argument and passed mutably to 'y' argument in 'axpy' call
+    axpy(2.0, v.dim(4), v.block(4))
+        ^     ~~~~~~~~  ~~~~~~~~~~
+tracked_const_error.mojo:10:9: note: 'origin_of(x)' memory accessed through reference embedded in value of type 'View[origin_of(x)]'
+    axpy(2.0, v.dim(4), v.block(4))
+        ^

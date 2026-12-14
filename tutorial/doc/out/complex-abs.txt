@@ -1,0 +1,3 @@
+$ mojo run complex_abs.mojo 2>&1 | grep error:
+complex_abs.mojo:8:22: error: invalid call to 'abs': value passed to 'x' cannot be converted from 'Float64' to 'ComplexSIMD[x.dtype, x.length]', it depends on an unresolved parameter 'x.dtype'
+mojo: error: failed to parse the provided Mojo source module
