@@ -1,0 +1,13 @@
+$ clang test_cblas.c -L. -lmblas -Wl,-rpath,@executable_path -o test_cblas && ./test_cblas
+ddot            = 300
+ddot, incX=-1   = 200
+y               = 16 22 30 40
+dnrm2           = 5
+dnrm2, incX=-3  = 5
+idamax          = 1
+idamax, n=0     = 0
+idamax, incX=-1 = 0
+zdotu           = 8+5i
+zdotc           = 2-1i
+izamax          = 1
+b               = 0+0i 2+4i

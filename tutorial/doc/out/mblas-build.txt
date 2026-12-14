@@ -1,0 +1,8 @@
+$ mojo build --emit object -I ../session08 cblas.mojo -o cblas.o && mojo build --emit object -I ../session08 fblas.mojo -o fblas.o && clang -shared cblas.o fblas.o -o libmblas.dylib && nm -gU libmblas.dylib | head -4 && otool -L libmblas.dylib
+0000000000000808 T _cblas_dasum
+0000000000000798 T _cblas_daxpy
+0000000000000a74 T _cblas_dcopy
+0000000000000280 T _cblas_ddot
+libmblas.dylib:
+	libmblas.dylib (compatibility version 0.0.0, current version 0.0.0)
+	/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1356.0.0)

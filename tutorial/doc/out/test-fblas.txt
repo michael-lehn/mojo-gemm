@@ -1,0 +1,10 @@
+$ gfortran test_fblas.f90 -L. -lmblas -Wl,-rpath,@executable_path -o test_fblas && ./test_fblas
+ddot            = 300.0
+ddot, incx=-1   = 200.0
+y               =   16.0  22.0  30.0  40.0
+dnrm2           = 5.0
+idamax          = 2
+idamax, n=0     = 0
+zdotu           =    8.0   5.0
+zdotc           =    2.0  -1.0
+izamax          = 2

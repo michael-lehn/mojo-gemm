@@ -1,0 +1,2 @@
+$ gfortran test_fblas.f90 -framework Accelerate -o test_faccel && ./test_faccel 2>&1 | grep signal
+Program received signal SIGBUS: Access to an undefined portion of a memory object.

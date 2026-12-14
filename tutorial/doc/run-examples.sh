@@ -196,6 +196,27 @@ run overload-qual  $S/overload 5 mojo run qualified.mojo
 run print-error    $S/overload 2 "mojo run print_error.mojo 2>&1 | grep error:"
 run print-std      $S/overload 2 mojo run print_std.mojo
 
+# session 10: the C and the Fortran interface
+S=session10
+run mblas-build     $S 12  "mojo build --emit object -I ../session08 cblas.mojo -o cblas.o && mojo build --emit object -I ../session08 fblas.mojo -o fblas.o && clang -shared cblas.o fblas.o -o libmblas.dylib && nm -gU libmblas.dylib | head -4 && otool -L libmblas.dylib"
+run test-cblas      $S 15  "clang test_cblas.c -L. -lmblas -Wl,-rpath,@executable_path -o test_cblas && ./test_cblas"
+run cblas-accel     $S 3   "clang test_cblas.c -framework Accelerate -o test_accel && ./test_cblas > ours.txt && ./test_accel > accel.txt && diff ours.txt accel.txt && echo same output"
+run test-fblas      $S 12  "gfortran test_fblas.f90 -L. -lmblas -Wl,-rpath,@executable_path -o test_fblas && ./test_fblas"
+run fblas-accel     $S 3   "gfortran test_fblas.f90 -framework Accelerate -o test_faccel && ./test_faccel 2>&1 | grep signal"
+run fblas-f2c       $S 3   "gfortran -ff2c test_fblas.f90 -framework Accelerate -o test_faccel && ./test_fblas > ours.txt && ./test_faccel > accel.txt && diff ours.txt accel.txt && echo same output"
+run fblas-f2c-ours  $S 3   "gfortran -ff2c test_fblas.f90 -L. -lmblas -Wl,-rpath,@executable_path -o test_fblas && ./test_fblas | grep zdot"
+( cd "$ROOT/code/$S" && rm -f cblas.o fblas.o libmblas.dylib test_cblas test_accel test_fblas test_faccel ours.txt accel.txt )
+
+# Appendix A: floating-point numbers, frexp, ldexp, hypot and norm
+S=A
+run fp-bits         $S 11  mojo run fp_bits.mojo
+run frexp-demo      $S 6   mojo run frexp_demo.mojo
+run ldexp-bug       $S 7   mojo run ldexp_bug.mojo
+run norm-demo       $S 9   mojo run norm_demo.mojo
+run norm-bench      $S 3   "mojo build -O3 norm_bench.mojo -o norm_bench && ./norm_bench"
+run print-bug       $S 2   mojo run print_bug.mojo
+( cd "$ROOT/code/$S" && rm -f norm_bench )
+
 # Part V, chapter 2: a thread of our own
 S=V-02
 run thread-hello    $S 5   mojo run hello.mojo

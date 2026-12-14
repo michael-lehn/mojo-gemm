@@ -1,0 +1,4 @@
+$ mojo build -O3 norm_bench.mojo -o norm_bench && ./norm_bench
+norm()   0.23 ns per element, sum 78047473.12026732
+hypot    1.6 ns per element, sum 78047473.12026732
+fp.cabs  0.27 ns per element, sum 78047473.12026732

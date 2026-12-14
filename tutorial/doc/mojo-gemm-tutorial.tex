@@ -230,7 +230,7 @@ first page to the last.
 
 \section*{Roadmap}
 
-Of Part~I, the first nine chapters are written, of Part~V the first five.
+Part~I is written, and of Part~V the first five chapters.
 The rest is the plan, which will change as the tutorial grows.  The parts
 up to Part~IV are single-threaded: first a BLAS and the LAPACK
 factorizations that work on one core.  Threads come after them, and the
@@ -3287,7 +3287,9 @@ $|3 \cdot 10^{200} + 4 \cdot 10^{200} i| = 5 \cdot 10^{200}$ is an ordinary
 \texttt{norm()} computes $\sqrt{\mathit{re}^2 + \mathit{im}^2}$ as it
 stands, and the squares overflow, the problem of \texttt{nrm2}
 (Section~\ref{sec:nrm2}).  \texttt{hypot} from \texttt{std.math} avoids
-it, and so does \texttt{std::abs} for a \texttt{std::complex} in C++.  For
+it, and so does \texttt{std::abs} for a \texttt{std::complex} in C++.
+Appendix~\ref{ch:fp} explains how \texttt{hypot} works and fixes
+\texttt{norm()}.  For
 BLAS, which must not overflow where the result does not, \texttt{norm()} is
 not good enough.  BLAS uses the absolute value less often than one would
 think, though: \texttt{izamax} and \texttt{dzasum} use
@@ -3727,6 +3729,22 @@ Type the module and the program of this section in
     \texttt{alpha.cast[T]()} converts it to the element type, and as in
     C++, a \texttt{Float64} value for a \texttt{Float32} vector is rounded
     without a warning.
+  \item \raggedright C++ fails here too: for
+    \texttt{template <typename T> void scal(T alpha, std::vector<T> \&x)},
+    the call \texttt{scal(2, x)} deduces \texttt{int} from the first
+    argument and \texttt{double} from the second, and the compiler reports
+    the conflict.  The usual fix is
+    \texttt{std::type\_identity\_t<T> alpha} (C++20).  It takes
+    \texttt{alpha} out of the deduction (a non-deduced context), so
+    \texttt{x} alone decides \texttt{T}, and \texttt{2} is converted.
+    Mojo has no such means.  It also reports no conflict: the first
+    argument fixes \texttt{T}, and the error message blames the vector.
+    With the vector first, \texttt{scal(x, 2)} would compile, but the
+    order of BLAS puts \texttt{alpha} first.  A feature request asks Mojo
+    to infer parameters from all arguments before a literal gets its
+    default type, or to offer a non-deduced context:
+    \href{https://github.com/modular/modular/issues/8023}{issue 8023} of
+    the Mojo repository.\par
   \item \texttt{-I} tells the compiler where to look for modules, like
     \texttt{-I} for header files in C: \texttt{traits.mojo} comes from
     \texttt{code/session06}, \texttt{densevector.mojo} from its last step
@@ -3928,15 +3946,259 @@ a closed set of overloads.  This decides how we organize the code:
 \label{ch:cfortran}
 % ===========================================================================
 
-\emph{Planned.}  The low level of Chapter~\ref{ch:blas1low} exported with
-the names and the calling conventions of CBLAS and of the Fortran BLAS:
-\texttt{@export} with C names such as \texttt{cblas\_daxpy}, and Fortran
-names such as \texttt{daxpy\_}, which get every argument by reference.
-Negative strides, which BLAS interprets differently, the index of
-\texttt{iamax}, which counts from~1 in Fortran, and complex results of
-\texttt{zdotc} and \texttt{zdotu}.  Tested with a C program and with a
-Fortran program compiled by \texttt{gfortran}, both linked against the
-Mojo library.
+BLAS is not only a set of algorithms but also a set of names and calling
+conventions.  A program written in C calls \texttt{cblas\_daxpy}, a
+Fortran program calls \texttt{daxpy}, and Python's NumPy and every LAPACK
+call one of the two.  Any library that exports these names with these
+conventions can replace another one: the reference BLAS of netlib,
+OpenBLAS, Apple's Accelerate, or ulmBLAS.  In this chapter our low level
+of Chapter~\ref{ch:blas1low} becomes such a library, for double
+precision, real and complex.
+
+It has three layers, all in \texttt{code/session10}:
+
+\begin{center}
+\begin{tabular}{lll}
+  \toprule
+  module & conventions & exported \\
+  \midrule
+  \texttt{ulmblas.mojo} (session~8) & ours: pointer to element~0, \texttt{Int}
+    & no \\
+  \texttt{netlib.mojo} & the rules of the reference BLAS & no \\
+  \texttt{cblas.mojo}, \texttt{fblas.mojo} & names and calling conventions
+    of C and Fortran & yes \\
+  \bottomrule
+\end{tabular}
+\end{center}
+
+\section{The Rules of the Reference BLAS}
+\label{sec:netlibrules}
+
+Our low level leaves the special cases to the caller.  The reference
+implementation defines them, and every BLAS library follows it:
+
+\mojofile{session10/netlib.mojo}
+
+\begin{itemize}\raggedright
+  \item A negative stride does not mean that the vector lies before the
+    pointer.  BLAS stores the vector backwards: for $\mathit{incX} < 0$,
+    element~$i$ is at \texttt{x[(n - 1 - i) * |incX|]}, so element~0 is
+    the last one in memory.  \texttt{\_start} moves the pointer to
+    element~0, and from there our low level works unchanged, because
+    \texttt{x[unsafe\_offset=i * incX]} also accepts negative offsets.
+    So \texttt{dot(n, x, -1, y, 1)} computes $\sum_i x_{n-1-i} y_i$.
+  \item \texttt{\_start} is generic in the element type and in the origin
+    of the pointer, so it serves real and complex, mutable and immutable
+    pointers.
+  \item \texttt{scal}, \texttt{asum} and \texttt{iamax} do nothing, or
+    return~0, for $\mathit{incX} \le 0$.  The reference BLAS has done that
+    since 1993; a vector backwards does not change the result of
+    \texttt{asum} anyway.
+  \item \texttt{nrm2} is different: the version of LAPACK~3.10
+    (\texttt{dnrm2.f90}) accepts negative strides.  The older
+    \texttt{dnrm2.f} returned~0.  We follow the new version, and so does
+    Accelerate, as the test below shows.
+  \item $\mathit{incX} = 0$ is allowed in \texttt{dot} and \texttt{axpy}:
+    a vector whose elements are all the same number.
+  \item \texttt{iamax} returns $-1$ if there is no element, as our low
+    level does.  The interfaces translate that.
+\end{itemize}
+
+\section{The C Interface}
+
+The C interface of BLAS, CBLAS, prefixes the names with \texttt{cblas\_}
+and passes everything by value, except arrays and complex numbers:
+
+\mojofile{session10/cblas.mojo}
+
+\begin{itemize}\raggedright
+  \item \texttt{@export} with \texttt{abi("C")} gives the function the
+    calling convention of C and keeps its name, as \texttt{axpy1} in
+    Section~\ref{sec:callc}.  An exported function cannot be generic: the
+    compiler must know what code to generate.  So there is a
+    \texttt{cblas\_daxpy} and a \texttt{cblas\_zaxpy}, and the generic
+    functions of \texttt{netlib} do the work for both.
+  \item \texttt{int} in C is \texttt{Int32}, \texttt{double} is
+    \texttt{Float64}, and \texttt{double~*} is a pointer with an untracked
+    origin: the caller in C manages the memory.
+  \item Complex scalars come by address (\texttt{const~void~*alpha}).  C89
+    (the C standard of 1989) had no complex type, C99 introduced one, and
+    C11 (the C standard of 2011) made it optional again, so CBLAS avoids
+    it.  For the same reason complex results go
+    to an address in the last argument: \texttt{cblas\_zdotu\_sub}.
+    \texttt{ComplexFloat64} has the layout of two \texttt{double}s, the
+    same as \texttt{double~\_Complex} in C and \texttt{std::complex<double>}
+    in C++.
+  \item \texttt{CBLAS\_INDEX} is \texttt{size\_t} in the reference CBLAS,
+    so the index of \texttt{cblas\_idamax} is \texttt{UInt}.  It counts
+    from~0.  Without an element, it returns~0, too, as the reference does;
+    the caller has to check $n \ge 1$.  Accelerate declares
+    \texttt{CBLAS\_INDEX} as \texttt{int}.
+\end{itemize}
+
+The C header declares the functions, as \texttt{cblas.h} of netlib does:
+
+\lstprepare{../code/session10/cblas.h}
+\lstinputlisting[style=plain,title={\small\origtexttt{session10/cblas.h}}]{../code/session10/cblas.h}
+
+\section{One Library from Two Modules}
+
+The library is built from two object files, one per interface, which
+\texttt{clang} links into a shared library:
+
+\begin{handson}
+Type \texttt{netlib.mojo}, \texttt{cblas.mojo} and \texttt{cblas.h}, and
+\texttt{fblas.mojo} from Section~\ref{sec:fortranif} below, then build
+the library.
+\end{handson}
+
+\transcript{mblas-build}
+
+\begin{itemize}\raggedright
+  \item The library needs nothing but the C library
+    (\texttt{libSystem}), no Mojo runtime: the BLAS functions use nothing
+    from it.  A C or Fortran program can use it as any other BLAS.
+  \item Why not one \texttt{mojo build} for both interfaces?  The
+    compiler generates code only for the file it compiles and for what
+    that file uses.  An \texttt{@export} in an imported module is not
+    emitted, even with \texttt{from cblas import *}.  And if
+    \texttt{fblas.mojo} called \texttt{cblas\_daxpy}, the call would emit
+    an exported \texttt{cblas\_daxpy} into \texttt{fblas.o} as well, and
+    the linker would stop with a ``duplicate symbol''.  That is why both
+    interfaces call the unexported functions of \texttt{netlib}.  The
+    generic functions instantiated in both object files are internal and
+    do not clash.
+\end{itemize}
+
+\section{Testing from C}
+
+\lstprepare{../code/session10/test_cblas.c}
+\lstinputlisting[style=plain,title={\small\origtexttt{session10/test\_cblas.c}}]{../code/session10/test_cblas.c}
+
+\transcript{test-cblas}
+
+The values can be checked by hand: $x^T y = 10 + 40 + 90 + 160 = 300$;
+backwards, $x$ is $(4, 3, 2, 1)$, and $40 + 60 + 60 + 40 = 200$.
+\texttt{daxpy} with $\mathit{incX} = 2$ takes $x_0 = 1$ and $x_2 = 3$, and
+with $\mathit{incY} = -1$ its element~0 is \texttt{y[1]}: $y_1 = 20 + 2$,
+$y_0 = 10 + 6$.  For the complex vectors, $(1 + 2i)(2 - i) + (3 - i)(1 +
+i) = (4 + 3i) + (4 + 2i) = 8 + 5i$.
+
+A second check needs no arithmetic: the same program, linked against
+Accelerate instead of our library, must print the same:
+
+\transcript{cblas-accel}
+
+That is how the rule for \texttt{nrm2} above was found: our first version
+returned~0 for $\mathit{incX} = -3$, as the old reference did, while
+Accelerate returned~5.  Accelerate is stricter in another case:
+\texttt{cblas\_dasum} with a negative stride stops the program with
+``\texttt{BLAS error: Parameter number 3 passed to cblas\_dasum had an
+invalid value}'', where the reference returns~0.  The test therefore does
+not call it.  For \texttt{cblas\_idamax} our header says
+\texttt{size\_t}, while Accelerate returns an \texttt{int}.  On arm64,
+writing a 32-bit register clears the upper half of the 64-bit register, so
+in practice a nonnegative index still arrives correctly; portable code would use the
+header of the library it links.
+
+\section{The Fortran Interface}
+\label{sec:fortranif}
+
+Fortran passes every argument by address, also integers and scalars, and
+a Fortran compiler adds an underscore to the external names:
+\texttt{daxpy} in the source is the symbol \texttt{daxpy\_}.
+
+\mojofile{session10/fblas.mojo}
+
+\begin{itemize}\raggedright
+  \item Every argument is a pointer, and \texttt{n[]} reads the value.
+    \texttt{INTEGER} is \texttt{Int32} with the default options of
+    gfortran.  With \texttt{-fdefault-integer-8} it would be
+    \texttt{Int64}; libraries that offer this build a second version,
+    with 64-bit integers.
+  \item The name in lower case with one trailing underscore is the
+    convention of gfortran and most other compilers on Unix, not a
+    standard.  Other compilers used upper case or no underscore.  Modern
+    Fortran avoids the guessing with \texttt{bind(C, name="...")}.
+  \item The index of \texttt{idamax} counts from~1, and 0 means: no
+    element.  So the $-1$ of \texttt{netlib.iamax} plus~1 is right in all
+    cases.
+  \item \texttt{zdotu} and \texttt{zdotc} are functions with a
+    \texttt{COMPLEX*16} result.  gfortran returns it as C returns a
+    \texttt{double~\_Complex}: in two floating-point registers, d0 and d1
+    on arm64.  A Mojo function that returns a \texttt{ComplexFloat64} with
+    \texttt{abi("C")} does the same.  But this is not the only convention,
+    as the test shows.
+\end{itemize}
+
+\section{Testing from Fortran}
+
+\lstprepare{../code/session10/test_fblas.f90}
+\lstinputlisting[style=plain,title={\small\origtexttt{session10/test\_fblas.f90}}]{../code/session10/test_fblas.f90}
+
+\transcript{test-fblas}
+
+The results are those of the C program, with the indices counted
+from~1.  Now the same program with Accelerate:
+
+\transcript{fblas-accel}
+
+The real functions work, the program crashes in \texttt{zdotu}.
+Accelerate's Fortran BLAS follows the convention of f2c, the translator
+from Fortran~77 to C with which CLAPACK, the C version of LAPACK, was
+made, and of the old GNU compiler g77: a complex result goes to an address that
+the caller passes as a hidden first argument.  Our library and gfortran
+return it in registers.  gfortran can switch to the old convention with
+\texttt{-ff2c}:
+
+\transcript{fblas-f2c}
+
+With \texttt{-ff2c} the program works with Accelerate, but no longer
+with our library, and this time without a crash:
+
+\transcript{fblas-f2c-ours}
+
+A library and its callers must agree, and nothing checks that they do.  This is the reason for the \texttt{\_sub} functions
+of CBLAS: a result passed by address works the same way everywhere.
+
+\section{Summary}
+
+\begin{center}
+\small
+\begin{tabular}{lll}
+  \toprule
+  & C interface & Fortran interface \\
+  \midrule
+  name & \texttt{cblas\_daxpy} & \texttt{daxpy\_} \\
+  lengths, strides & \texttt{int} by value & \texttt{INTEGER} by address \\
+  real scalars & by value & by address \\
+  complex scalars & by address & by address \\
+  complex results & \texttt{\dots\_sub}, by address & return value (gfortran) \\
+  & & or hidden argument (f2c) \\
+  index of \texttt{iamax} & from 0, \texttt{size\_t} & from 1,
+    \texttt{INTEGER} \\
+  \bottomrule
+\end{tabular}
+\end{center}
+
+\section{Exercises}
+
+\begin{enumerate}\raggedright
+  \item Add single precision: \texttt{cblas\_saxpy}, \texttt{sdot\_} and
+    so on.  Which modules change?  (\texttt{netlib.mojo} does not.)
+  \item Add \texttt{cblas\_zswap}, \texttt{cblas\_zcopy} and their
+    Fortran versions.  Compare with Accelerate.
+  \item Call \texttt{cblas\_ddot} with $\mathit{incX} = 0$ and with
+    $\mathit{incX} = \mathit{incY} = -1$, with our library and with
+    Accelerate.  What do you expect?
+  \item Declare \texttt{zdotu} in \texttt{test\_fblas.f90} with an
+    interface block and \texttt{bind(C, name="zdotu\_")}, and the
+    complex result as \texttt{complex(c\_double\_complex)}.  Does it
+    still work with our library?
+  \item The reference BLAS returns from \texttt{dscal} at once if
+    $\alpha = 1$.  Does our \texttt{scal} need that?  Look at the cost of
+    the test and of a needless pass over~$x$.
+\end{enumerate}
 
 % ===========================================================================
 \part{Matrices, BLAS Level~2 and~3, LU and Cholesky}
@@ -5061,5 +5323,345 @@ and the task scheduler of Part~V that runs them.
 
 \emph{Planned.}  The tiled factorization against the blocked one with a
 parallel GEMM, and against Accelerate, for growing matrix sizes.
+
+% ===========================================================================
+\cleardoublepage
+\phantomsection
+\addcontentsline{toc}{part}{Appendix}
+\appendix
+\renewcommand{\thechapter}{\Alph{chapter}}
+\chapter{Floating-Point Numbers and Three Functions of the Standard Library}
+\label{ch:fp}
+% ===========================================================================
+
+Chapter~\ref{ch:complex} found that \texttt{norm()} of a complex number
+overflows where the result does not.  Looking for a fix leads to three
+functions of \texttt{std.math}: \texttt{frexp}, which works,
+\texttt{ldexp}, which does not work for all arguments, and \texttt{hypot},
+which works and is the fix.  To see why, we need the format of
+floating-point numbers, IEEE~754.  This appendix describes the format,
+looks at the three functions, writes a correct \texttt{scalbn} and
+\texttt{hypot} of our own, and fixes \texttt{norm()}.  The code is in
+\texttt{code/A}: the module \texttt{fp.mojo} and small programs that use
+it.  Everything refers to Mojo~1.2.0; the main branch of the standard
+library had the same \texttt{norm()} and \texttt{ldexp} in December~2026.
+
+\section{The Format}
+\label{sec:ieee}
+
+A \texttt{Float64} is a binary64 number of IEEE~754: 64~bits, split into
+a sign bit~$s$, an 11-bit biased exponent~$E$ and a 52-bit fraction~$f$.
+$E$ decides what the bits mean:
+
+\begin{itemize}\raggedright
+  \item $1 \le E \le 2046$: a \emph{normal} number
+    $(-1)^s \cdot 1.f \cdot 2^{E - 1023}$.  The leading~1 is not stored, so
+    the significand has $p = 53$ binary digits.  1023 is the
+    \emph{bias}; the exponent $e = E - 1023$ runs from $e_{\min} = -1022$
+    to $e_{\max} = 1023$.
+  \item $E = 0$: a \emph{subnormal} number $(-1)^s \cdot 0.f \cdot
+    2^{-1022}$, or $\pm 0$ for $f = 0$.  Subnormals fill the gap between
+    0 and $2^{-1022}$ with equal spacing $2^{-1074}$ (gradual underflow).
+    They have fewer significant digits, the fewer the closer they are
+    to~0.
+  \item $E = 2047$: $\pm\infty$ for $f = 0$, NaN (not a number)
+    otherwise.
+\end{itemize}
+
+\begin{center}
+\begin{tabular}{lll}
+  \toprule
+  & \texttt{Float64} (binary64) & \texttt{Float32} (binary32) \\
+  \midrule
+  sign, exponent, fraction bits & 1, 11, 52 & 1, 8, 23 \\
+  digits $p$ & 53 & 24 \\
+  bias, $e_{\min}$, $e_{\max}$ & 1023, $-1022$, 1023 & 127, $-126$, 127 \\
+  smallest subnormal $2^{e_{\min} - p + 1}$ & $4.9 \cdot 10^{-324}$ & $1.4 \cdot 10^{-45}$ \\
+  smallest normal $2^{e_{\min}}$ & $2.2 \cdot 10^{-308}$ & $1.2 \cdot 10^{-38}$ \\
+  largest $(2 - 2^{1-p}) \cdot 2^{e_{\max}}$ & $1.8 \cdot 10^{308}$ & $3.4 \cdot 10^{38}$ \\
+  \bottomrule
+\end{tabular}
+\end{center}
+
+The distance from a number to the next one is one \emph{ulp} (unit in
+the last place).  For a normal $x$ with $2^e \le |x| < 2^{e+1}$ it is
+$2^{e - p + 1}$, for all subnormals $2^{e_{\min} - p + 1}$.  An operation
+of IEEE~754 (addition, multiplication, \texttt{fma}, square root)
+returns the exact result rounded to the nearest number, so its error is
+at most half an ulp.
+
+\begin{handson}
+Type and run \texttt{fp\_bits.mojo}.
+\end{handson}
+
+\mojofile{A/fp_bits.mojo}
+
+\transcript{fp-bits}
+
+\begin{itemize}\raggedright
+  \item \texttt{to\_bits[DType.uint64]()} returns the bits of a
+    \texttt{Float64} as an integer, and \texttt{Float64(from\_bits=...)}
+    goes the other way.  In C++20 this is \texttt{std::bit\_cast}, in C a
+    \texttt{memcpy} into an integer.
+  \item $1 = 1.0 \cdot 2^0$: $E = 1023$, $f = 0$.  $-6 = -1.5 \cdot 2^2$:
+    $s = 1$, $E = 1025$, and the~$.5$ is the leading bit of the fraction,
+    \texttt{0x8000000000000}.
+  \item 0.1 is not a binary number with 53 digits.  The fraction
+    \texttt{999\dots9a} is $0.6$ in hexadecimal, rounded up in the last
+    digit: the stored number is slightly larger than~0.1.
+  \item $2^{-1022}$ is the smallest normal number, $E = 1$.  The next
+    smaller number has $E = 0$ and all fraction bits set: the largest
+    subnormal.  $5 \cdot 10^{-324}$ is the smallest subnormal, $2^{-1074}$,
+    only the last fraction bit set.
+  \item $-0$ differs from $0$ only in the sign bit, and \texttt{-0.0 ==
+    0.0} is true.  \texttt{inf} and \texttt{nan} have $E = 2047$; the
+    leading fraction bit marks a quiet NaN.
+\end{itemize}
+
+\section{Multiplying by a Power of Two}
+
+Multiplying a normal number by $2^n$ only changes~$E$, as long as the
+result is normal.  Then it is exact.  This is what \texttt{hypot} relies on: it scales by a
+power of two, computes, and scales back, without any rounding from the
+scaling.  (\texttt{nrm2} in Section~\ref{sec:nrm2} divides by the
+largest $|x_i|$ instead, and that rounds.)  The multiplication rounds only if the result leaves the normal
+range: above $2^{e_{\max}+1}$ it overflows to $\infty$, below
+$2^{e_{\min}}$ it becomes subnormal and loses its last digits.
+
+C has three functions for this, and \texttt{std.math} has the first two:
+
+\begin{itemize}\raggedright
+  \item \texttt{frexp(x)} returns $(f, e)$ with $x = f \cdot 2^e$ and
+    $0.5 \le |f| < 1$, for every finite $x \ne 0$, subnormals included.
+  \item \texttt{ldexp(x, n)} returns $x \cdot 2^n$, rounded once, for
+    every~$n$.
+  \item \texttt{scalbn(x, n)} is the same for binary formats.
+\end{itemize}
+
+\section{\texttt{frexp} Works}
+
+\begin{handson}
+Type and run \texttt{frexp\_demo.mojo}.
+\end{handson}
+
+\mojofile{A/frexp_demo.mojo}
+
+\transcript{frexp-demo}
+
+For a normal~$x$, \texttt{frexp} reads $E$ from the bits:
+$e = E - 1022$, and $f$ is $x$ with the exponent field set to 1022, so
+that $0.5 \le |f| < 1$.  For a subnormal~$x$, $E = 0$ says nothing about
+the size.  The standard library therefore first multiplies a subnormal
+by $2^{52}$.  That is exact, because the product is normal, and it
+subtracts 52 from the exponent afterwards.  So $4 \cdot 10^{-320} =
+0.98828125 \cdot 2^{-1061}$ and $2^{-1074} = 0.5 \cdot 2^{-1073}$ come out
+right.  Zero gives $(0, 0)$, as in C.
+
+\section{\texttt{ldexp} Fails Outside the Normal Range}
+\label{sec:ldexp}
+
+\texttt{ldexp(x, n)} of Mojo~1.2.0 builds $2^n$ from the bits and
+multiplies (apart from a special path for \texttt{Float32} on
+AVX-512):
+
+\begin{lstlisting}[style=mojo]
+var m = exp.cast[integral_type]() + exponent_bias     # n + 1023
+return x * type_of(x)(from_bits=m << mantissa_width)  # x * 2^n
+\end{lstlisting}
+
+$2^n$ is a normal number only for $-1022 \le n \le 1023$.  For other~$n$
+the bits are garbage:
+
+\begin{itemize}\raggedright
+  \item $n = -1023$: $n + 1023 = 0$, all bits zero, so $2^n$ becomes~0.
+  \item $n = -1030$: $n + 1023 = -7$, in two's complement
+    \texttt{0xFF\dots F9}.  Shifted by 52, the sign bit is set and
+    $E = \mathtt{0x7F9} = 2041$, so $2^n$ becomes $-2^{1018} \approx
+    -2.8 \cdot 10^{306}$.
+  \item $n = 1060$: $n + 1023 = 2083 = \mathtt{0x823}$ has 12~bits.  The
+    twelfth bit lands in the sign bit, $E = \mathtt{0x023} = 35$, and $2^n$
+    becomes $-2^{-988}$.  With a subnormal~$x$ the product underflows
+    to~$-0$, although $x \cdot 2^{1060}$ is about~0.5.
+\end{itemize}
+
+So \texttt{ldexp} is correct only if $2^n$ is normal, and in particular
+it cannot produce a subnormal result.  The musl C library shows how
+\texttt{scalbn} does it right: multiply in up to three steps, each by a
+normal power of two.
+
+\begin{handson}
+Type the module \texttt{fp.mojo} and \texttt{ldexp\_bug.mojo}, and run
+the program.  The module is imported qualified, as \texttt{ulmblas} in
+Chapter~\ref{ch:blas1high}: \texttt{fp.hypot} must not hide
+\texttt{hypot} of \texttt{std.math}.
+\end{handson}
+
+\mojofile{A/fp.mojo}
+
+\mojofile{A/ldexp_bug.mojo}
+
+\transcript{ldexp-bug}
+
+\begin{itemize}\raggedright
+  \item \texttt{\_pow2} is the bit construction of \texttt{ldexp}.  Its
+    docstring states the condition: it is only called with $e_{\min} \le
+    k \le e_{\max}$.
+  \item \texttt{scalbn} brings $n$ into this range first.  If $n >
+    e_{\max}$, it multiplies by $2^{e_{\max}}$, which is exact or
+    overflows to $\infty$, and subtracts $e_{\max}$ from~$n$.  Twice is
+    enough for every finite~$x$: a subnormal $x \ge 2^{-1074}$ times
+    $2^{2046}$ already overflows.
+  \item If $n < e_{\min}$, it multiplies by $2^{e_{\min} + p} =
+    2^{-969}$, not by $2^{e_{\min}}$.  For $|y| \ge 2^{-p}$ the product is
+    normal and exact, and only the last multiplication rounds.  For
+    $|y| < 2^{-p}$ the first multiplication can round, but then the
+    remaining $k$ is below $-p$, and the result is below half the
+    smallest subnormal: it is~0, whatever the first rounding did.  With
+    $2^{e_{\min}}$ instead, a subnormal intermediate result could be
+    rounded twice (double rounding).
+  \item Everything works lane by lane with \texttt{select}, without
+    branches, so \texttt{scalbn} also works for SIMD vectors.  The
+    constants come from \texttt{FPUtils[dtype]}, so the same code works
+    for \texttt{Float32}.
+  \item A test with 200{,}000 random $x$ and $n$ between $-2200$ and
+    2200 found no difference to \texttt{math.ldexp} of Python, which
+    calls the C library.  The test compares the bits, not the printed
+    numbers (Section~\ref{sec:printbug}).
+\end{itemize}
+
+\section{How \texttt{hypot} Works}
+\label{sec:hypot}
+
+$\sqrt{x^2 + y^2}$ overflows for $|x| > 1.3 \cdot 10^{154}$ and underflows
+for $|x|, |y| < 1.5 \cdot 10^{-154}$, the square roots of the largest
+and smallest normal numbers.  \texttt{hypot} avoids both by scaling.
+With \texttt{frexp} and a correct \texttt{scalbn} it takes a few lines,
+\texttt{fp.hypot} in the module above:
+
+\begin{enumerate}\raggedright
+  \item $a = \max(|x|, |y|)$, $b = \min(|x|, |y|)$.
+  \item $a = f \cdot 2^e$ with \texttt{frexp}.
+  \item $u = a \cdot 2^{-e} \in [0.5, 1)$ and $v = b \cdot 2^{-e} \le u$,
+    both exact.
+  \item $r = \sqrt{u^2 + v^2} \cdot 2^e$, with \texttt{fma(u, u, v * v)}:
+    only $v^2$ is rounded before the sum, and it is the smaller square.
+    $u^2 + v^2$ lies in $[0.25, 2)$: no overflow, and an underflow of
+    $v^2$ is far below the last digit of~$u^2$.
+  \item NaN and $\infty$ as in C99 (the C standard of 1999): NaN if $x$
+    or~$y$ is NaN, but $\infty$ if one of them is infinite, even if the
+    other is NaN.  The infinity is the answer whatever the other value
+    is.
+\end{enumerate}
+
+\texttt{hypot} of the standard library (\texttt{\_hypot\_impl} in
+\texttt{math.mojo}) does the same without \texttt{frexp} and
+\texttt{scalbn}: it reads the exponent of~$a$ from the bits, limits it to
+$e_{\min} \le e \le e_{\max}$ so that $2^e$ and $2^{-e}$ are normal, and
+builds scaled subnormal arguments from their bits, because some targets,
+GPUs among them, flush subnormal operands to zero.  On 200{,}000 random
+pairs, \texttt{fp.hypot} and \texttt{hypot} gave the same bits every
+time.  Compared with the exact result, computed with 90 decimal digits
+in Python, the largest error was 0.888~ulp.
+
+The order of the arguments of \texttt{fma} matters.  \texttt{norm()}
+computes \texttt{re.fma(re, im * im)}, so when $|\mathit{im}| >
+|\mathit{re}|$ it rounds the larger square.  In the range where it does
+not overflow, its largest error was 1.034~ulp.
+
+\section{The Absolute Value of a Complex Number}
+\label{sec:normfix}
+
+The simplest fix for \texttt{norm()} is \texttt{hypot(self.re,
+self.im)}.  But \texttt{hypot} always scales, and it is slower
+than $\sqrt{\mathit{re}^2 + \mathit{im}^2}$, about seven times.  \texttt{fp.cabs} keeps the
+fast formula wherever it is safe and calls \texttt{hypot} only where it
+is not.
+
+\begin{handson}
+Type and run \texttt{norm\_demo.mojo} and \texttt{norm\_bench.mojo}.
+\end{handson}
+
+\mojofile{A/norm_demo.mojo}
+
+\transcript{norm-demo}
+
+\begin{itemize}\raggedright
+  \item \texttt{squared\_norm()} is correct: if $|z|^2$ is larger than the
+    largest number, $\infty$ is the right result for it.  Only the
+    square root of an overflowed or underflowed square is wrong.
+  \item \texttt{sq.le(big) \& sq.ge(tiny)} is a mask with one
+    \texttt{Bool} per lane, and \texttt{all} reduces it to one
+    \texttt{Bool}.  \texttt{<=} is only defined for scalars, because a
+    comparison of two vectors has one answer per lane.  The fast path
+    must hold for all lanes; otherwise the whole vector goes through
+    \texttt{hypot}.
+  \item \texttt{big} is the largest finite number, and \texttt{4 / big}
+    rounds to $2^{e_{\min}}$, the smallest normal number:
+    $4 / ((2 - 2^{1-p}) \cdot 2^{e_{\max}}) = 2^{e_{\min}} / (1 -
+    2^{-p})$ is less than half an ulp above $2^{e_{\min}}$.
+  \item A NaN fails every comparison, so a NaN in \texttt{sq} also leads
+    to \texttt{hypot}.  That is why $\infty + \mathrm{NaN} \cdot i$ gives
+    $\infty$, as C99 requires, while \texttt{norm()} gives NaN.
+  \item $1.7 \cdot 10^{308} (1 + i)$ has the absolute value $2.4 \cdot
+    10^{308}$, which is larger than the largest number: $\infty$ is
+    correct here.
+\end{itemize}
+
+\mojofile{A/norm_bench.mojo}
+
+\transcript{norm-bench}
+
+With 1024 random numbers in $[-1, 1]$ the fast path is always taken.
+It costs one comparison and the reduction of the mask more than
+\texttt{norm()}: 0.27 instead of 0.23~ns per element, while
+\texttt{hypot} needs about 1.6~ns.
+
+\section{Two More Findings}
+\label{sec:printbug}
+
+Two smaller problems turned up while testing the functions above.
+
+\texttt{print} does not always write a \texttt{Float64} with enough
+digits.  The rule is that the shortest decimal string that reads back
+as the same number is printed.  For some numbers Mojo prints a string
+that is one digit shorter and reads back as the neighbouring number:
+
+\mojofile{A/print_bug.mojo}
+
+\transcript{print-bug}
+
+Of 200{,}000 random bit patterns, 60 were printed wrong, all of them
+between $2^{54}$ and $2^{66}$, about $1.8 \cdot 10^{16}$ to $7.4 \cdot
+10^{19}$; for numbers between $2^{54}$ and $2^{56}$ about one in four.
+Tests of numerical code should therefore compare bits
+(\texttt{to\_bits}), not printed numbers.  The errors above 1~ulp that
+a first test of \texttt{norm()} seemed to show came from this.
+
+A floating-point literal between half the smallest subnormal number and
+the smallest subnormal number becomes~0, instead of being rounded up to
+the smallest subnormal: \texttt{Float32(1e-45)} is~0, although
+$1.4 \cdot 10^{-45}$ is nearest, and \texttt{Float64(3e-324)} is~0
+instead of $4.9 \cdot 10^{-324}$.  A conversion of the \texttt{Float64}
+value \texttt{1e-45} to \texttt{Float32} with \texttt{cast} rounds
+correctly.
+
+\section{Exercises}
+
+\begin{enumerate}\raggedright
+  \item Write \texttt{ulp(x)} for a positive finite \texttt{Float64}
+    with \texttt{to\_bits} and \texttt{from\_bits}: the next number has
+    the bits of $x$ plus one.  Why does this also work across a power of
+    two and from the largest subnormal to the smallest normal number?
+  \item Let \texttt{fp.cabs} order the parts before the \texttt{fma}, as
+    \texttt{hypot} does.  Take care with NaN: \texttt{max} returns the
+    other argument if one is NaN.  Measure the time with
+    \texttt{norm\_bench.mojo}.
+  \item Call \texttt{fp.scalbn} with \texttt{Float32} values: $2^{-149}
+    \cdot 2^{160}$, $3 \cdot 2^{-140}$, $2^{-126} \cdot 2^{-1}$.
+    Compute the expected results by hand first.
+  \item Replace the factor $2^{e_{\min} + p}$ in \texttt{scalbn} by
+    $2^{e_{\min}}$ and find an $x$ and $n$ for which the result is now
+    wrong in the last bit.
+\end{enumerate}
 
 \end{document}

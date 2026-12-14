@@ -1,0 +1,3 @@
+$ gfortran -ff2c test_fblas.f90 -L. -lmblas -Wl,-rpath,@executable_path -o test_fblas && ./test_fblas | grep zdot
+zdotu           =    0.0   0.0
+zdotc           =    0.0   0.0

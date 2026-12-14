@@ -1,0 +1,2 @@
+$ clang test_cblas.c -framework Accelerate -o test_accel && ./test_cblas > ours.txt && ./test_accel > accel.txt && diff ours.txt accel.txt && echo same output
+same output

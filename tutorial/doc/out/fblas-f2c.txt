@@ -1,0 +1,2 @@
+$ gfortran -ff2c test_fblas.f90 -framework Accelerate -o test_faccel && ./test_fblas > ours.txt && ./test_faccel > accel.txt && diff ours.txt accel.txt && echo same output
+same output
